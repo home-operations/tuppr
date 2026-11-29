@@ -22,6 +22,9 @@ const (
 	testV121       = "v1.12.1"
 	testV130Talos  = "v1.13.0"
 	testV200Talos  = "v2.0.0"
+
+	testJobPodLabel      = "egress.example.com/talos-api"
+	testJobPodLabelValue = "allow"
 )
 
 func TestIsTransientError(t *testing.T) {

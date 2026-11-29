@@ -18,6 +18,8 @@ their behavior is explained - followed by the full `values.yaml` for reference.
 - **Controller** (image, replicas, resources, `securityContext` /
   `podSecurityContext`, `nodeSelector`, `priorityClassName`, extra `env`): the
   deployment itself.
+- **`controller.jobPodLabels`**: labels for the pods of the upgrade Jobs - see
+  [Network policies](/requirements/#network-policies).
 - **`notification`** (`enabled`, `secretName`, `secretKey`, `titleTemplate`,
   `messageTemplate`): upgrade notifications - see [Notifications](/notifications/).
 - **`silences`** (`enabled`, `alertmanager.address`, `alertmanager.secretName`):

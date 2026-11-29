@@ -227,7 +227,7 @@ func (r *Reconciler) buildJob(ctx context.Context, kubernetesUpgrade *tupprv1alp
 			PodReplacementPolicy:    ptr.To(batchv1.Failed),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: labels,
+					Labels: jobs.PodLabels(labels, r.JobPodLabels),
 				},
 				Spec: jobs.BuildTalosctlPodSpec(jobs.PodSpecOptions{
 					ContainerName:     upgradeK8sCommand,

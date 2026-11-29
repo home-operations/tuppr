@@ -36,6 +36,7 @@ import (
 
 	tupperv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	"github.com/home-operations/tuppr/internal/alerting"
+	"github.com/home-operations/tuppr/internal/controller/jobs"
 	"github.com/home-operations/tuppr/internal/controller/kubernetesupgrade"
 	"github.com/home-operations/tuppr/internal/controller/talosupgrade"
 	"github.com/home-operations/tuppr/internal/metrics"
@@ -72,6 +73,7 @@ func main() {
 	var enableLeaderElection bool
 	var enableHTTP2 bool
 	var talosConfigSecret string
+	var jobPodLabelsFlag string
 	var logLevel, logFormat string
 	var tlsOpts []func(*tls.Config)
 
@@ -85,6 +87,10 @@ func main() {
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
 	flag.StringVar(&talosConfigSecret, "talosconfig-secret", "tuppr",
 		"The name of the secret containing talos configuration")
+	flag.StringVar(&jobPodLabelsFlag, "job-pod-labels", "",
+		"Extra labels for the pods of Talos and Kubernetes upgrade Jobs, as key=value pairs "+
+			"separated by commas. The keys that tuppr and Kubernetes set on a Job pod are "+
+			"reserved. Hook Job pods do not get them.")
 	flag.StringVar(&metricsServiceName, "metrics-service-name", "",
 		"The name of the service name of the metric server")
 	flag.StringVar(&webhookConfigName, "webhook-config-name", "",
@@ -112,6 +118,12 @@ func main() {
 	}
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+
+	jobPodLabels, err := jobs.ParsePodLabels(jobPodLabelsFlag)
+	if err != nil {
+		setupLog.Error(err, "invalid --job-pod-labels")
+		os.Exit(1)
+	}
 
 	// Get controller namespace from environment
 	controllerNamespace := os.Getenv("CONTROLLER_NAMESPACE")
@@ -301,6 +313,7 @@ func main() {
 		Client:              mgr.GetClient(),
 		Scheme:              mgr.GetScheme(),
 		TalosConfigSecret:   talosConfigSecret,
+		JobPodLabels:        jobPodLabels,
 		ControllerNamespace: controllerNamespace,
 		ControllerNodeName:  controllerNodeName,
 		ControllerPodName:   controllerPodName,
@@ -317,6 +330,7 @@ func main() {
 		Client:              mgr.GetClient(),
 		Scheme:              mgr.GetScheme(),
 		TalosConfigSecret:   talosConfigSecret,
+		JobPodLabels:        jobPodLabels,
 		ControllerNamespace: controllerNamespace,
 		ControllerNodeName:  controllerNodeName,
 		DefaultEndpoint:     kubernetesAPIEndpoint,

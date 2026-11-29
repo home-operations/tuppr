@@ -42,6 +42,7 @@ Kubernetes: `>=1.25.0-0`
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity rules for pod scheduling. |
+| controller.jobPodLabels | object | `{}` | Labels added to the pods of the Talos and Kubernetes upgrade Jobs, for example to opt them into a label-selected NetworkPolicy. The controller does not start if a key is one that tuppr or Kubernetes sets on a Job pod. Hook Job pods do not get these labels. |
 | controller.leaderElection.enabled | bool | `true` | Enable leader election (recommended; only one controller is active at a time). |
 | controller.logFormat | string | `"logfmt"` | Controller log output format. |
 | controller.logLevel | string | `"info"` | Controller log level. tuppr never logs at warn, so `warn` and `error` both emit only errors. |

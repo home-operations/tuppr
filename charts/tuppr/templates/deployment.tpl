@@ -60,6 +60,13 @@ spec:
             - --metrics-bind-address=:{{ .Values.controller.metrics.port }}
             - --talosconfig-secret={{ include "tuppr.serviceAccountName" . }}-talosconfig
             - --metrics-service-name={{ include "tuppr.metricsServiceName" . }}
+            {{- $jobPodLabels := list }}
+            {{- range $key, $value := .Values.controller.jobPodLabels }}
+            {{- $jobPodLabels = append $jobPodLabels (printf "%s=%s" $key $value) }}
+            {{- end }}
+            {{- with $jobPodLabels }}
+            - {{ printf "--job-pod-labels=%s" (join "," .) | quote }}
+            {{- end }}
             {{- if .Values.webhook.enabled }}
             - --webhook-config-name={{ include "tuppr.webhookConfigName" . }}
             - --webhook-service-name={{ include "tuppr.webhookServiceName" . }}

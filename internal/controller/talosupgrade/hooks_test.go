@@ -112,6 +112,7 @@ func TestBuildHookJob_PodSpecShape(t *testing.T) {
 	scheme := newTestScheme()
 	cl := fake.NewClientBuilder().WithScheme(scheme).Build()
 	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+	r.JobPodLabels = map[string]string{testJobPodLabel: testJobPodLabelValue}
 
 	tu := newTalosUpgrade("tu", withFinalizer)
 	hook := tupprv1alpha1.HookSpec{
@@ -144,6 +145,9 @@ func TestBuildHookJob_PodSpecShape(t *testing.T) {
 	}
 	if job.Labels[hookIndexLabel] != "0" {
 		t.Fatalf("expected hook-index=0, got %v", job.Labels[hookIndexLabel])
+	}
+	if _, ok := job.Spec.Template.Labels[testJobPodLabel]; ok {
+		t.Fatalf("expected no job pod label on a hook pod, got %v", job.Spec.Template.Labels)
 	}
 	c := job.Spec.Template.Spec.Containers[0]
 	if c.Image != "ceph/ceph:v17" {

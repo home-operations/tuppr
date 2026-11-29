@@ -127,6 +127,9 @@ type Reconciler struct {
 	// APIReader reads straight from the API server for checks a stale cache
 	// would defeat; defaults to the manager's API reader.
 	APIReader client.Reader
+	// JobPodLabels are extra labels for the pods of upgrade Jobs. Hook Job
+	// pods do not get them, because a hook runs an arbitrary image.
+	JobPodLabels map[string]string
 
 	// silenceWarnings latches once-per-CR silence Warning events (see
 	// silenceWarnOnce) so steady-state conditions don't spam the apiserver.
