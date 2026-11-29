@@ -13,6 +13,8 @@ import (
 const (
 	testK8sVersion = "v1.34.0"
 	testV110       = "v1.10.0"
+
+	testJobPodLabel = "egress.example.com/talos-api"
 )
 
 func TestK8sBuildJob_Properties(t *testing.T) {
@@ -25,6 +27,7 @@ func TestK8sBuildJob_Properties(t *testing.T) {
 	cl := fake.NewClientBuilder().WithScheme(scheme).
 		WithObjects(ku, newControllerNode(fakeCrtl, testNodeIP)).WithStatusSubresource(ku).Build()
 	r := newK8sReconciler(cl, &mockVersionGetter{}, tc, &mockHealthChecker{})
+	r.JobPodLabels = map[string]string{testJobPodLabel: "allow", appLabelKey: "other"}
 
 	job, err := r.buildJob(context.Background(), ku, fakeCrtl, testNodeIP)
 	if err != nil {
@@ -33,6 +36,16 @@ func TestK8sBuildJob_Properties(t *testing.T) {
 
 	if job.Labels[appLabelKey] != kubernetesUpgradeAppName {
 		t.Fatalf("expected kubernetes-upgrade label, got: %s", job.Labels[appLabelKey])
+	}
+	if _, ok := job.Labels[testJobPodLabel]; ok {
+		t.Fatalf("expected no job pod label on the Job, got: %v", job.Labels)
+	}
+	podLabels := job.Spec.Template.Labels
+	if podLabels[testJobPodLabel] != "allow" {
+		t.Fatalf("expected job pod label on the pod template, got: %v", podLabels)
+	}
+	if podLabels[appLabelKey] != kubernetesUpgradeAppName {
+		t.Fatalf("expected the operator label to win on the pod template, got: %s", podLabels[appLabelKey])
 	}
 
 	podSpec := job.Spec.Template.Spec

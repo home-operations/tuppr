@@ -190,6 +190,20 @@ controller:
     # -- Enable leader election (recommended; only one controller is active at a time).
     enabled: true
 
+  # @schema
+  # type: object
+  # propertyNames:
+  #   pattern: ^[^=,]+$
+  # additionalProperties:
+  #   type: string
+  #   pattern: ^[^=,]*$
+  # @schema
+  # -- Labels added to the pods of the Talos and Kubernetes upgrade Jobs, for
+  # example to opt them into a label-selected NetworkPolicy. The controller
+  # does not start if a key is one that tuppr or Kubernetes sets on a Job pod.
+  # Hook Job pods do not get these labels.
+  jobPodLabels: {}
+
   metrics:
     # -- Operational port: /metrics plus the /healthz and /readyz probes (plain HTTP;
     # always on — restrict with a NetworkPolicy rather than disabling).

@@ -653,7 +653,7 @@ func (r *Reconciler) buildJob(ctx context.Context, talosUpgrade *tupprv1alpha1.T
 			PodReplacementPolicy:    ptr.To(batchv1.Failed),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: labels,
+					Labels: jobs.PodLabels(labels, r.JobPodLabels),
 				},
 				Spec: jobs.BuildTalosctlPodSpec(jobs.PodSpecOptions{
 					ContainerName:     upgradeContainerName,

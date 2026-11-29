@@ -10,6 +10,20 @@
     "controller": {
       "description": "Controller runtime configuration.",
       "properties": {
+        "jobPodLabels": {
+          "additionalProperties": {
+            "pattern": "^[^=,]*$",
+            "type": "string"
+          },
+          "description": "Labels added to the pods of the Talos and Kubernetes upgrade Jobs, for\nexample to opt them into a label-selected NetworkPolicy. The controller\ndoes not start if a key is one that tuppr or Kubernetes sets on a Job pod.\nHook Job pods do not get these labels.",
+          "propertyNames": {
+            "pattern": "^[^=,]+$",
+            "required": []
+          },
+          "required": [],
+          "title": "jobPodLabels",
+          "type": "object"
+        },
         "leaderElection": {
           "properties": {
             "enabled": {

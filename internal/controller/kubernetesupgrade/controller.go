@@ -102,6 +102,8 @@ type Reconciler struct {
 	VersionGetter       VersionGetter
 	Now                 Now
 	Recorder            record.EventRecorder
+	// JobPodLabels are extra labels for the pods of upgrade Jobs.
+	JobPodLabels map[string]string
 }
 
 func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {

@@ -131,6 +131,30 @@ tests:
           path: spec.template.spec.containers[0].args
           content: --metrics-secure=false
 
+  - it: should pass job pod labels sorted by key
+    set:
+      controller.jobPodLabels:
+        egress.example.com/talos-api: allow
+        egress.example.com/kube-api: allow
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].args
+          content: --job-pod-labels=egress.example.com/kube-api=allow,egress.example.com/talos-api=allow
+
+  - it: should reject a job pod label value that contains a separator
+    set:
+      controller.jobPodLabels:
+        egress: deny,egress=allow
+    asserts:
+      - failedTemplate: {}
+
+  - it: should reject a job pod label key that contains a separator
+    set:
+      controller.jobPodLabels:
+        "a=b,c": allow
+    asserts:
+      - failedTemplate: {}
+
   - it: should set liveness and readiness probes on the named metrics port
     asserts:
       - equal:

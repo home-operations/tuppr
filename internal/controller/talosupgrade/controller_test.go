@@ -2232,6 +2232,7 @@ func TestTalosBuildJob_Properties(t *testing.T) {
 		WithObjects(tu, newNode(fakeNodeA, testNodeIP1), newNode(fakeNodeB, testNodeIP2)).
 		WithStatusSubresource(tu).Build()
 	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+	r.JobPodLabels = map[string]string{testJobPodLabel: testJobPodLabelValue, appLabelKey: "other"}
 	targetImage := "factory.talos.dev/installer:" + fakeTalosVersion
 
 	job := r.buildJob(context.Background(), tu, fakeNodeA, testNodeIP1, testNodeIP1, targetImage)
@@ -2241,6 +2242,16 @@ func TestTalosBuildJob_Properties(t *testing.T) {
 	}
 	if job.Labels[targetNodeLabelKey] != fakeNodeA {
 		t.Fatalf("expected target-node label, got: %s", job.Labels[targetNodeLabelKey])
+	}
+	if _, ok := job.Labels[testJobPodLabel]; ok {
+		t.Fatalf("expected no job pod label on the Job, got: %v", job.Labels)
+	}
+	podLabels := job.Spec.Template.Labels
+	if podLabels[testJobPodLabel] != testJobPodLabelValue {
+		t.Fatalf("expected job pod label on the pod template, got: %v", podLabels)
+	}
+	if podLabels[appLabelKey] != talosUpgradeAppName {
+		t.Fatalf("expected the operator label to win on the pod template, got: %s", podLabels[appLabelKey])
 	}
 
 	podSpec := job.Spec.Template.Spec
