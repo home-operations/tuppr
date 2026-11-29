@@ -438,9 +438,13 @@ alert tail stays covered). Every failure mode converges to "the silence lapses
 within its TTL":
 
 - Controller crash or CR deleted mid-run → lapses on its own.
-- Alertmanager unreachable → logged and evented, **never gates the upgrade**.
-- Run parked (`Pending`, `MaintenanceWindow`, coordination wait) → lapses;
-  re-established when the run resumes. A cluster parked overnight should alert.
+- Alertmanager unreachable → logged and evented, **never gates the upgrade**;
+  a failed creation is retried on the following reconciles, up to
+  `maxDuration`.
+- Run parked (`MaintenanceWindow`, or a `Pending` wait such as coordination or
+  an unreachable node) → lapses; re-established when the run resumes. A
+  cluster parked overnight should alert. The brief `Pending` between two
+  batches is not a park.
 - Suspending the CR (the `suspend` annotation) expires the silence immediately.
 
 Two details worth knowing:
@@ -453,7 +457,9 @@ Two details worth knowing:
   exceeds an entry's `maxDuration`, emitting a `SilenceMaxDurationReached`
   event (once) - you get paged again instead of masking a real failure. The
   budget re-arms when the hold is released, so a run resumed after a long
-  park silences its remaining reboots normally.
+  park silences its remaining reboots normally. Without a park, one hold
+  spans every batch of the run, so set `maxDuration` above the longest run
+  you expect.
 
 The silence IDs are visible in `.status.alertSilenceIDs` (indexed like
 `spec.silences`), and their lifecycle is emitted as Events (`SilenceCreated`,
