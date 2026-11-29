@@ -14,6 +14,7 @@ import (
 
 	tupprv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	"github.com/home-operations/tuppr/internal/alerting"
+	"github.com/home-operations/tuppr/internal/controller/upgradeaudit"
 )
 
 type mockSilencer struct {
@@ -226,6 +227,73 @@ func TestSyncAlertSilences_ExtendsThroughInterBatchHealthCheck(t *testing.T) {
 	}
 }
 
+func TestSyncAlertSilences_Pending(t *testing.T) {
+	tests := []struct {
+		name string
+		opts []func(*tupprv1alpha1.TalosUpgrade)
+		// reason is the Progressing reason the Pending phase is entered with.
+		reason   string
+		wantHeld bool
+	}{
+		{
+			name:     "handoff after a batch keeps the hold",
+			opts:     []func(*tupprv1alpha1.TalosUpgrade){withCompletedNodes(fakeNodeA)},
+			wantHeld: true,
+		},
+		{
+			name: "handoff after the pre-hooks keeps the hold",
+			opts: []func(*tupprv1alpha1.TalosUpgrade){
+				withHooks([]tupprv1alpha1.HookSpec{{Name: "pre"}}, nil), withPreHooksDone,
+			},
+			wantHeld: true,
+		},
+		{
+			name:   "park between batches releases the hold",
+			opts:   []func(*tupprv1alpha1.TalosUpgrade){withCompletedNodes(fakeNodeA)},
+			reason: upgradeaudit.ReasonNodeUnreachable,
+		},
+		{
+			name: "no run progress releases the hold",
+		},
+		{
+			name: "unobserved spec edit releases the hold",
+			opts: []func(*tupprv1alpha1.TalosUpgrade){withCompletedNodes(fakeNodeA), withGeneration(2, 1)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := append([]func(*tupprv1alpha1.TalosUpgrade){
+				withSilences, withPhase(tupprv1alpha1.JobPhaseUpgrading), withHeldSilence,
+			}, tt.opts...)
+			tu := newTalosUpgrade("test", opts...)
+			silencer := &mockSilencer{}
+			r := newSilenceReconciler(t, tu, silencer)
+			if err := r.setPendingWithReason(context.Background(), tu, tt.reason, "test"); err != nil {
+				t.Fatalf("set Pending: %v", err)
+			}
+
+			r.syncAlertSilences(context.Background(), tu, false)
+
+			if tt.wantHeld {
+				if silencer.expireCalls != 0 || !slices.Equal(silencer.ensureIDs, []string{testSilenceID}) {
+					t.Fatalf("expected extension of %s and no expiry, got %d Expire calls and Ensure ids %v",
+						testSilenceID, silencer.expireCalls, silencer.ensureIDs)
+				}
+			} else if silencer.ensureCalls != 0 || !slices.Equal(silencer.expiredIDs, []string{testSilenceID}) {
+				t.Fatalf("expected expiry of %s and no extension, got %d Ensure calls and expired ids %v",
+					testSilenceID, silencer.ensureCalls, silencer.expiredIDs)
+			}
+			wantIDs := []string(nil)
+			if tt.wantHeld {
+				wantIDs = []string{testSilenceID}
+			}
+			if stored := getTalosUpgrade(t, r.Client, "test"); !slices.Equal(stored.Status.AlertSilenceIDs, wantIDs) {
+				t.Fatalf("silence IDs = %v, want %v", stored.Status.AlertSilenceIDs, wantIDs)
+			}
+		})
+	}
+}
+
 func TestSyncAlertSilences_ExpiresWhenSuspended(t *testing.T) {
 	tu := newTalosUpgrade("test", withSilences,
 		withPhase(tupprv1alpha1.JobPhaseUpgrading), withHeldSilence)
@@ -304,8 +372,27 @@ func TestSyncAlertSilences_EnsureErrorNeverGatesTheRun(t *testing.T) {
 
 	r.syncAlertSilences(context.Background(), tu, false)
 
-	if stored := getTalosUpgrade(t, r.Client, "test"); len(stored.Status.AlertSilenceIDs) != 0 {
-		t.Fatalf("no silence IDs should persist on Ensure failure: %v", stored.Status.AlertSilenceIDs)
+	if stored := getTalosUpgrade(t, r.Client, "test"); !slices.Equal(stored.Status.AlertSilenceIDs, []string{""}) {
+		t.Fatalf("expected only a placeholder to persist on Ensure failure: %v", stored.Status.AlertSilenceIDs)
+	}
+}
+
+func TestSyncAlertSilences_FailedCreateRetriedAfterInFlightPhase(t *testing.T) {
+	// Alertmanager was down for the whole in-flight phase: the hold is still
+	// recorded, so the inter-batch health check creates the silence.
+	tu := newTalosUpgrade("test", withSilences, withPhase(tupprv1alpha1.JobPhaseUpgrading))
+	silencer := &mockSilencer{ensureErr: errors.New("am down")}
+	r := newSilenceReconciler(t, tu, silencer)
+	r.syncAlertSilences(context.Background(), tu, false)
+
+	silencer.ensureErr = nil
+	silencer.returnIDs = []string{testSilenceID}
+	tu.Status.Phase = tupprv1alpha1.JobPhaseHealthChecking
+	r.syncAlertSilences(context.Background(), tu, false)
+
+	stored := getTalosUpgrade(t, r.Client, "test")
+	if !slices.Equal(stored.Status.AlertSilenceIDs, []string{testSilenceID}) {
+		t.Fatalf("silence not created after the in-flight phase: %v", stored.Status.AlertSilenceIDs)
 	}
 }
 

@@ -7,11 +7,13 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	tupprv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	"github.com/home-operations/tuppr/internal/alerting"
+	"github.com/home-operations/tuppr/internal/controller/upgradeaudit"
 )
 
 const (
@@ -41,11 +43,13 @@ const (
 // and evented but never gates the upgrade, and every failure mode converges
 // to the silences lapsing within their TTL.
 //
-// Lifecycle: created once the run leaves its initial health check (alerts
-// stay live while the cluster is still being verified), re-extended on every
-// reconcile while the phase is active - including inter-batch health checks -
-// and expired down to a short tail when the run parks (Pending,
-// MaintenanceWindow), is suspended, or reaches a terminal phase.
+// Lifecycle: a hold starts once the run leaves its initial health check
+// (alerts stay live while the cluster is still being verified). While it
+// lasts, every reconcile re-extends each silence, or creates one whose
+// creation failed so far; it lasts through the inter-batch health checks and
+// the Pending handoffs between the run's steps. The silences are expired down
+// to a short tail when the run parks (a Pending wait, MaintenanceWindow), is
+// suspended, or reaches a terminal phase.
 func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade, suspended bool) {
 	specs := talosUpgrade.Spec.Silences
 
@@ -67,13 +71,22 @@ func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv
 	amCtx, cancel := context.WithTimeout(ctx, silenceSyncTimeout)
 	defer cancel()
 
-	held := len(specs) > 0 && talosUpgrade.Status.Phase.IsActive() && !suspended
+	phase := talosUpgrade.Status.Phase
+	// An unobserved spec edit restarts the run later in this reconcile.
+	restarting := talosUpgrade.Status.ObservedGeneration < talosUpgrade.Generation
+	held := len(specs) > 0 && !suspended && !restarting && (phase.IsActive() || isRunHandoff(talosUpgrade))
 	if !held {
 		r.expireSilences(ctx, amCtx, talosUpgrade)
 		return
 	}
 
 	ids := talosUpgrade.Status.AlertSilenceIDs
+	// A hold starts only once the run has left its initial health check; alerts
+	// should stay live while the cluster is still being verified.
+	if len(ids) == 0 && !phase.IsInFlight() {
+		return
+	}
+
 	newIDs := make([]string, len(specs))
 	copy(newIDs, ids)
 
@@ -89,12 +102,6 @@ func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv
 	for i, spec := range specs {
 		id := newIDs[i]
 
-		// Create only once the run has left its initial health check; alerts
-		// should stay live while the cluster is still being verified.
-		if id == "" && !talosUpgrade.Status.Phase.IsInFlight() {
-			continue
-		}
-
 		maxDuration := silenceDefaultMaxDuration
 		if spec.MaxDuration != nil {
 			maxDuration = spec.MaxDuration.Duration
@@ -103,7 +110,7 @@ func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv
 			// Hard cap on a continuous hold: stop extending and let the
 			// silence lapse, so a run stuck beyond maxDuration alerts again.
 			// The ID stays in status; the expire path clears it (and re-arms
-			// the budget) once the run leaves its active phases.
+			// the budget) once the run parks or ends.
 			r.silenceWarnOnce(talosUpgrade, "SilenceMaxDurationReached",
 				"Silences held past silences[%d].maxDuration (%s); no longer extended", i, maxDuration)
 			continue
@@ -142,13 +149,27 @@ func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv
 		}
 	}
 
-	// A list of only placeholders (nothing created yet) stays unpersisted.
-	if !slices.ContainsFunc(newIDs, func(id string) bool { return id != "" }) {
-		newIDs = nil
-	}
+	// Persisted even when every create failed: the placeholders record the
+	// hold, so the phases after the in-flight one retry the creation.
 	if !slices.Equal(ids, newIDs) {
 		r.patchSilenceIDs(ctx, talosUpgrade, newIDs)
 	}
+}
+
+// isRunHandoff reports whether the run sits in the Pending it passes through
+// between two of its steps (pre-hooks to the first batch, one batch to the
+// next). A park pins its own Progressing reason, and a restarted run has no
+// progress yet.
+func isRunHandoff(talosUpgrade *tupprv1alpha1.TalosUpgrade) bool {
+	status := &talosUpgrade.Status
+	if status.Phase != tupprv1alpha1.JobPhasePending {
+		return false
+	}
+	if status.PreHookIndex == 0 && len(status.CompletedNodes) == 0 {
+		return false
+	}
+	progressing := meta.FindStatusCondition(status.Conditions, tupprv1alpha1.ConditionTypeProgressing)
+	return progressing != nil && progressing.Reason == upgradeaudit.ReasonPending
 }
 
 // expireSilences releases every held silence and clears them from status. The
