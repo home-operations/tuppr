@@ -2,6 +2,7 @@ package kubernetesupgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -166,10 +167,15 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 	return r.startUpgrade(ctx, kubernetesUpgrade)
 }
 
-// waitForHealthChecks evaluates the checks once and reports waiting=true
-// while they fail. The start of the failure streak, kept in status, spaces
-// out the re-evaluations and times how long the checks took to pass.
+// waitForHealthChecks claims the upgrade turn, then evaluates the checks once.
+// It reports waiting=true while another upgrade holds the turn or the checks
+// fail. The start of the failure streak, kept in status, spaces out the
+// re-evaluations and times how long the checks took to pass.
 func (r *Reconciler) waitForHealthChecks(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool) {
+	if result, done := r.claimTurn(ctx, kubernetesUpgrade); done {
+		return result, true
+	}
+
 	logger := log.FromContext(ctx)
 	now := r.Now.Now()
 	since := kubernetesUpgrade.Status.HealthChecksFailingSince
@@ -199,7 +205,7 @@ func (r *Reconciler) waitForHealthChecks(ctx context.Context, kubernetesUpgrade 
 	if len(kubernetesUpgrade.Spec.HealthChecks) > 0 {
 		r.MetricsReporter.RecordHealthCheckDuration(metrics.UpgradeTypeKubernetes, kubernetesUpgrade.Name, waited.Seconds())
 	}
-	if err := r.setPhaseWithUpdates(ctx, kubernetesUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", "", "Running health checks", extra); err != nil {
+	if err := r.setPhaseWithUpdates(ctx, kubernetesUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", "", healthChecksRunningMessage, extra); err != nil {
 		logger.Error(err, "Failed to update phase for health check")
 	} else {
 		kubernetesUpgrade.Status.HealthChecksFailingSince = nil
@@ -239,6 +245,37 @@ func (r *Reconciler) checkCoordination(ctx context.Context, kubernetesUpgrade *t
 	}
 	if blocked {
 		logger.V(1).Info("Waiting for another upgrade to complete", "reason", message)
+		if err := r.setPendingWithReason(ctx, kubernetesUpgrade, upgradeaudit.ReasonWaitingForOtherUpgrade, message); err != nil {
+			logger.Error(err, "Failed to update phase for coordination wait")
+		}
+		return ctrl.Result{RequeueAfter: time.Minute * 2}, true
+	}
+	return ctrl.Result{}, false
+}
+
+// claimTurn takes the upgrade turn through coordination.Claim, which moves a
+// run that is not active yet into HealthChecking, the phase that makes other
+// upgrades wait. checkCoordination alone cannot hold the turn: it reads the
+// cache, which can lag a TalosUpgrade that started a moment ago. Returns
+// done=true when the caller should return the result.
+func (r *Reconciler) claimTurn(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool) {
+	logger := log.FromContext(ctx)
+
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	blocked, message, err := coordination.Claim(ctx, reader, kubernetesUpgrade.Name, coordination.UpgradeTypeKubernetes, kubernetesUpgrade.Status.Phase, func() error {
+		return r.setPhase(ctx, kubernetesUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", healthChecksRunningMessage)
+	})
+	switch {
+	case errors.Is(err, coordination.ErrStalePhase):
+		logger.V(1).Info("Cached phase is stale, retrying", "cachedPhase", kubernetesUpgrade.Status.Phase)
+		return ctrl.Result{RequeueAfter: time.Second}, true
+	case err != nil:
+		return r.reportReconcileError(ctx, kubernetesUpgrade, upgradeaudit.ReasonCheckCoordination, "claim the upgrade turn", time.Minute, err), true
+	case blocked:
+		logger.Info("Another upgrade started first, waiting", "reason", message)
 		if err := r.setPendingWithReason(ctx, kubernetesUpgrade, upgradeaudit.ReasonWaitingForOtherUpgrade, message); err != nil {
 			logger.Error(err, "Failed to update phase for coordination wait")
 		}

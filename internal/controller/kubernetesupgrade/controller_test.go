@@ -1069,6 +1069,78 @@ func TestK8sReconcile_InProgressBypassesCoordination(t *testing.T) {
 	}
 }
 
+func TestK8sReconcile_WaitsForTalosUpgradeTheCacheHasNotSeen(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhasePending),
+	)
+	ctrlNode := newControllerNodeWithVersion(fakeCrtl, testNodeIP, testV1330)
+	cached := newTalosUpgrade("cluster", withFinalizer, withPhase(tupprv1alpha1.JobPhaseCompleted))
+	live := newTalosUpgrade("cluster", withFinalizer, withPhase(tupprv1alpha1.JobPhaseHealthChecking))
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(ku, cached, ctrlNode).WithStatusSubresource(ku, cached).Build()
+	r := newK8sReconciler(cl, &mockVersionGetter{version: testV1330},
+		&mockTalosClient{nodeVersions: map[string]string{testNodeIP: testV1330}}, &mockHealthChecker{})
+	r.APIReader = fake.NewClientBuilder().WithScheme(scheme).WithObjects(ku.DeepCopy(), live).Build()
+
+	result := reconcileK8s(t, r, "test-upgrade")
+	if result.RequeueAfter != 2*time.Minute {
+		t.Fatalf("expected a 2m requeue while waiting, got: %v", result.RequeueAfter)
+	}
+
+	var jobList batchv1.JobList
+	if err := cl.List(context.Background(), &jobList, client.InNamespace(testNamespace)); err != nil {
+		t.Fatalf("failed to list jobs: %v", err)
+	}
+	if len(jobList.Items) != 0 {
+		t.Fatalf("expected no upgrade job while the TalosUpgrade runs, got: %d", len(jobList.Items))
+	}
+
+	updated := getK8sUpgrade(t, cl, "test-upgrade")
+	if updated.Status.Phase != tupprv1alpha1.JobPhasePending {
+		t.Fatalf("expected phase Pending, got: %s", updated.Status.Phase)
+	}
+	cond := findK8sCondition(updated.Status.Conditions, tupprv1alpha1.ConditionTypeProgressing)
+	if cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
+		t.Fatalf("expected Progressing reason %s, got: %+v", upgradeaudit.ReasonWaitingForOtherUpgrade, cond)
+	}
+}
+
+func TestK8sReconcile_DoesNotStartFromAStaleActivePhase(t *testing.T) {
+	scheme := newTestScheme()
+	cached := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhaseHealthChecking),
+	)
+	live := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhasePending),
+	)
+	ctrlNode := newControllerNodeWithVersion(fakeCrtl, testNodeIP, testV1330)
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(cached, ctrlNode).WithStatusSubresource(cached).Build()
+	r := newK8sReconciler(cl, &mockVersionGetter{version: testV1330},
+		&mockTalosClient{nodeVersions: map[string]string{testNodeIP: testV1330}}, &mockHealthChecker{})
+	r.APIReader = fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+		live,
+		newTalosUpgrade("cluster", withFinalizer, withPhase(tupprv1alpha1.JobPhaseHealthChecking)),
+	).Build()
+
+	result := reconcileK8s(t, r, "test-upgrade")
+	if result.RequeueAfter != time.Second {
+		t.Fatalf("expected a 1s requeue for the stale phase, got: %v", result.RequeueAfter)
+	}
+
+	var jobList batchv1.JobList
+	if err := cl.List(context.Background(), &jobList, client.InNamespace(testNamespace)); err != nil {
+		t.Fatalf("failed to list jobs: %v", err)
+	}
+	if len(jobList.Items) != 0 {
+		t.Fatalf("expected no upgrade job from a stale active phase, got: %d", len(jobList.Items))
+	}
+}
+
 func TestK8sFindControllerNode(t *testing.T) {
 	scheme := newTestScheme()
 	ctrlNode := newControllerNodeWithVersion(fakeCrtl, testNodeIP, testV1330)

@@ -58,6 +58,10 @@ const (
 
 	// Fallback when Reconciler.DefaultEndpoint is unset (tests).
 	defaultKubernetesAPIEndpoint = "https://kubernetes.default.svc.cluster.local:443"
+
+	// Shared by claimTurn and waitForHealthChecks so checks that pass do not
+	// write status a second time; each status write triggers a reconcile.
+	healthChecksRunningMessage = "Running health checks"
 )
 
 // TalosClient defines the interface for Talos operations
@@ -102,6 +106,9 @@ type Reconciler struct {
 	VersionGetter       VersionGetter
 	Now                 Now
 	Recorder            record.EventRecorder
+	// APIReader reads straight from the API server for checks a stale cache
+	// would defeat; defaults to the manager's API reader.
+	APIReader client.Reader
 	// JobPodLabels are extra labels for the pods of upgrade Jobs.
 	JobPodLabels map[string]string
 }
@@ -175,6 +182,9 @@ func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 			return fmt.Errorf("failed to create talos client: %w", err)
 		}
 		r.TalosClient = talosClient
+	}
+	if r.APIReader == nil {
+		r.APIReader = mgr.GetAPIReader()
 	}
 	if r.Now == nil {
 		r.Now = &nodeutil.Clock{}
