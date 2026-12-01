@@ -2,6 +2,7 @@ package talosupgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -249,7 +250,7 @@ func (r *Reconciler) waitForHealthChecks(ctx context.Context, talosUpgrade *tupp
 	if len(checks) > 0 {
 		r.MetricsReporter.RecordHealthCheckDuration(metrics.UpgradeTypeTalos, talosUpgrade.Name, waited.Seconds())
 	}
-	if err := r.setPhaseWithUpdates(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", nil, "Running health checks", extra); err != nil {
+	if err := r.setPhaseWithUpdates(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", nil, healthChecksRunningMessage, extra); err != nil {
 		logger.Error(err, "Failed to update phase for health check")
 	} else {
 		talosUpgrade.Status.HealthChecksFailingSince = nil
@@ -293,6 +294,37 @@ func (r *Reconciler) checkCoordination(ctx context.Context, talosUpgrade *tupprv
 	}
 	if blocked {
 		logger.V(1).Info("Waiting for another upgrade to complete", "reason", message)
+		if err := r.setPendingWithReason(ctx, talosUpgrade, upgradeaudit.ReasonWaitingForOtherUpgrade, message); err != nil {
+			logger.Error(err, "Failed to update phase for coordination wait")
+		}
+		return ctrl.Result{RequeueAfter: time.Minute * 2}, true
+	}
+	return ctrl.Result{}, false
+}
+
+// claimTurn takes the upgrade turn through coordination.Claim, which moves a
+// run that is not active yet into HealthChecking, the phase that makes other
+// upgrades wait. checkCoordination alone cannot hold the turn: it reads the
+// cache at the top of the pass, and the pre-pull can take minutes before the
+// batch starts. Returns done=true when the caller should return the result.
+func (r *Reconciler) claimTurn(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) (ctrl.Result, bool) {
+	logger := log.FromContext(ctx)
+
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	blocked, message, err := coordination.Claim(ctx, reader, talosUpgrade.Name, coordination.UpgradeTypeTalos, talosUpgrade.Status.Phase, func() error {
+		return r.setPhase(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, healthChecksRunningMessage)
+	})
+	switch {
+	case errors.Is(err, coordination.ErrStalePhase):
+		logger.V(1).Info("Cached phase is stale, retrying", "cachedPhase", talosUpgrade.Status.Phase)
+		return ctrl.Result{RequeueAfter: time.Second}, true
+	case err != nil:
+		return r.reportReconcileError(ctx, talosUpgrade, upgradeaudit.ReasonCheckCoordination, "claim the upgrade turn", time.Minute, err), true
+	case blocked:
+		logger.Info("Another upgrade started first, waiting", "reason", message)
 		if err := r.setPendingWithReason(ctx, talosUpgrade, upgradeaudit.ReasonWaitingForOtherUpgrade, message); err != nil {
 			logger.Error(err, "Failed to update phase for coordination wait")
 		}
@@ -378,6 +410,12 @@ func (r *Reconciler) processNextBatch(ctx context.Context, talosUpgrade *tupprv1
 
 	batch, result, done := r.buildBatchImages(ctx, talosUpgrade, nextNodes)
 	if done {
+		return result, nil
+	}
+
+	// Before the cluster health gate: a failing gate parks the run in
+	// HealthChecking, which later passes read as a turn already held.
+	if result, done := r.claimTurn(ctx, talosUpgrade); done {
 		return result, nil
 	}
 

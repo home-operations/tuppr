@@ -2,8 +2,11 @@ package coordination
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	tupprv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -144,6 +147,30 @@ func TestIsAnotherUpgradeActive(t *testing.T) {
 			wantBlocked:     true,
 			wantMessagePart: "Waiting for TalosUpgrade",
 		},
+		{
+			name:        "K8s checks: Talos upgrade is Completed with an unobserved spec change (SHOULD block)",
+			currentName: k8sUpgradeName,
+			currentType: UpgradeTypeKubernetes,
+			existingObjects: []client.Object{
+				&tupprv1alpha1.TalosUpgrade{
+					ObjectMeta: metav1.ObjectMeta{Name: talosUpgradeName, Generation: 2},
+					Status:     tupprv1alpha1.TalosUpgradeStatus{Phase: tupprv1alpha1.JobPhaseCompleted, ObservedGeneration: 1},
+				},
+			},
+			wantBlocked: true,
+		},
+		{
+			name:        "K8s checks: Talos upgrade is Completed with its spec observed (Should NOT block)",
+			currentName: k8sUpgradeName,
+			currentType: UpgradeTypeKubernetes,
+			existingObjects: []client.Object{
+				&tupprv1alpha1.TalosUpgrade{
+					ObjectMeta: metav1.ObjectMeta{Name: talosUpgradeName, Generation: 2},
+					Status:     tupprv1alpha1.TalosUpgradeStatus{Phase: tupprv1alpha1.JobPhaseCompleted, ObservedGeneration: 2},
+				},
+			},
+			wantBlocked: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -164,5 +191,165 @@ func TestIsAnotherUpgradeActive(t *testing.T) {
 				t.Errorf("expected message to contain %q, got %q", tt.wantMessagePart, msg)
 			}
 		})
+	}
+}
+
+func TestClaim(t *testing.T) {
+	scheme := newTestScheme()
+	errClaim := errors.New("status write failed")
+
+	tests := []struct {
+		name         string
+		currentPhase tupprv1alpha1.JobPhase
+		cachedPhase  tupprv1alpha1.JobPhase
+		otherPhase   tupprv1alpha1.JobPhase
+		claimErr     error
+		wantBlocked  bool
+		wantClaimed  bool
+		wantErr      error
+	}{
+		{
+			name:         "claims when no other upgrade is active",
+			currentPhase: tupprv1alpha1.JobPhasePending,
+			cachedPhase:  tupprv1alpha1.JobPhasePending,
+			otherPhase:   tupprv1alpha1.JobPhaseCompleted,
+			wantClaimed:  true,
+		},
+		{
+			name:         "does not claim while another upgrade is active",
+			currentPhase: tupprv1alpha1.JobPhasePending,
+			cachedPhase:  tupprv1alpha1.JobPhasePending,
+			otherPhase:   tupprv1alpha1.JobPhaseUpgrading,
+			wantBlocked:  true,
+		},
+		{
+			name:         "returns the claim error",
+			currentPhase: tupprv1alpha1.JobPhasePending,
+			cachedPhase:  tupprv1alpha1.JobPhasePending,
+			otherPhase:   tupprv1alpha1.JobPhaseCompleted,
+			claimErr:     errClaim,
+			wantClaimed:  true,
+			wantErr:      errClaim,
+		},
+		{
+			name:         "keeps a turn the caller already holds",
+			currentPhase: tupprv1alpha1.JobPhaseHealthChecking,
+			cachedPhase:  tupprv1alpha1.JobPhaseHealthChecking,
+			otherPhase:   tupprv1alpha1.JobPhaseCompleted,
+		},
+		{
+			name:         "keeps a held turn the cache has not seen",
+			currentPhase: tupprv1alpha1.JobPhaseHealthChecking,
+			cachedPhase:  tupprv1alpha1.JobPhasePending,
+			otherPhase:   tupprv1alpha1.JobPhaseCompleted,
+		},
+		{
+			name:         "rejects a cached active phase the caller no longer has",
+			currentPhase: tupprv1alpha1.JobPhasePending,
+			cachedPhase:  tupprv1alpha1.JobPhaseHealthChecking,
+			otherPhase:   tupprv1alpha1.JobPhaseUpgrading,
+			wantErr:      ErrStalePhase,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(
+				&tupprv1alpha1.TalosUpgrade{
+					ObjectMeta: metav1.ObjectMeta{Name: talosUpgradeName},
+					Status:     tupprv1alpha1.TalosUpgradeStatus{Phase: tt.currentPhase},
+				},
+				&tupprv1alpha1.KubernetesUpgrade{
+					ObjectMeta: metav1.ObjectMeta{Name: k8sUpgradeName},
+					Status:     tupprv1alpha1.KubernetesUpgradeStatus{Phase: tt.otherPhase},
+				},
+			).Build()
+
+			claimed := false
+			blocked, _, err := Claim(context.Background(), cl, talosUpgradeName, UpgradeTypeTalos, tt.cachedPhase, func() error {
+				claimed = true
+				return tt.claimErr
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Claim() error = %v, want %v", err, tt.wantErr)
+			}
+			if blocked != tt.wantBlocked {
+				t.Errorf("Claim() blocked = %v, want %v", blocked, tt.wantBlocked)
+			}
+			if claimed != tt.wantClaimed {
+				t.Errorf("claim called = %v, want %v", claimed, tt.wantClaimed)
+			}
+		})
+	}
+}
+
+func TestClaim_FailsWhenTheCallerIsGone(t *testing.T) {
+	cl := fake.NewClientBuilder().WithScheme(newTestScheme()).Build()
+
+	_, _, err := Claim(context.Background(), cl, k8sUpgradeName, UpgradeTypeKubernetes, tupprv1alpha1.JobPhasePending, func() error {
+		t.Fatal("claim must not run for an upgrade that does not exist")
+		return nil
+	})
+	if err == nil {
+		t.Fatal("expected an error for a missing KubernetesUpgrade")
+	}
+}
+
+// slowReader widens the gap between the check and the claim so that, without
+// the lock in Claim, both callers pass the check before either one claims.
+type slowReader struct {
+	client.Reader
+}
+
+func (r slowReader) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	err := r.Reader.List(ctx, list, opts...)
+	time.Sleep(5 * time.Millisecond)
+	return err
+}
+
+func TestClaim_OnlyOneOfTwoConcurrentUpgradesClaims(t *testing.T) {
+	scheme := newTestScheme()
+	ctx := context.Background()
+
+	tu := &tupprv1alpha1.TalosUpgrade{
+		ObjectMeta: metav1.ObjectMeta{Name: talosUpgradeName},
+		Status:     tupprv1alpha1.TalosUpgradeStatus{Phase: tupprv1alpha1.JobPhaseCompleted},
+	}
+	ku := &tupprv1alpha1.KubernetesUpgrade{
+		ObjectMeta: metav1.ObjectMeta{Name: k8sUpgradeName},
+		Status:     tupprv1alpha1.KubernetesUpgradeStatus{Phase: tupprv1alpha1.JobPhasePending},
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tu, ku).WithStatusSubresource(tu, ku).Build()
+	reader := slowReader{cl}
+
+	var wg sync.WaitGroup
+	blocked := make([]bool, 2)
+	errs := make([]error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		blocked[0], _, errs[0] = Claim(ctx, reader, talosUpgradeName, UpgradeTypeTalos, tu.Status.Phase, func() error {
+			claimed := tu.DeepCopy()
+			claimed.Status.Phase = tupprv1alpha1.JobPhaseHealthChecking
+			return cl.Status().Update(ctx, claimed)
+		})
+	}()
+	go func() {
+		defer wg.Done()
+		blocked[1], _, errs[1] = Claim(ctx, reader, k8sUpgradeName, UpgradeTypeKubernetes, ku.Status.Phase, func() error {
+			claimed := ku.DeepCopy()
+			claimed.Status.Phase = tupprv1alpha1.JobPhaseHealthChecking
+			return cl.Status().Update(ctx, claimed)
+		})
+	}()
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("Claim() %d returned unexpected error: %v", i, err)
+		}
+	}
+	if blocked[0] == blocked[1] {
+		t.Fatalf("expected exactly one upgrade to claim, got talos blocked = %v, kubernetes blocked = %v", blocked[0], blocked[1])
 	}
 }
