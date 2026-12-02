@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.16](https://github.com/home-operations/tuppr/compare/0.5.15...0.5.16) (2026-12-01)
+
+
+### Bug Fixes
+
+* **coordination:** claim the upgrade turn atomically ([#778](https://github.com/home-operations/tuppr/issues/778)) ([6b456cd](https://github.com/home-operations/tuppr/commit/6b456cd87a01e1885a30daa52b044999f7177d98))
+
+
+### Miscellaneous Chores
+
+* **github-action:** update action jdx/mise-action (v5.3.0 → v5.4.0) ([#779](https://github.com/home-operations/tuppr/issues/779)) ([9055fcb](https://github.com/home-operations/tuppr/commit/9055fcbcff376f3d8093547f6d0867c482254e89))
+* **go:** update module github.com/onsi/ginkgo/v2 (v2.34.0 → v2.35.0) ([#780](https://github.com/home-operations/tuppr/issues/780)) ([04c6c32](https://github.com/home-operations/tuppr/commit/04c6c32f298ebfa143bd59bd62f7b3a12f31a1d1))
+* **mise:** update tool pnpm (12.23.0 → 12.24.0) ([#775](https://github.com/home-operations/tuppr/issues/775)) ([1acd68e](https://github.com/home-operations/tuppr/commit/1acd68e968c5d78ae48321065a91e516da183364))
+
 ## [0.5.15](https://github.com/home-operations/tuppr/compare/0.5.14...0.5.15) (2026-11-29)
 
 
