@@ -25,7 +25,7 @@ full set of controller, webhook, RBAC, and monitoring options.
 
 ## Maintainers
 
-| Name | Email | Url |
+| Name | Email | URL |
 | ---- | ------ | --- |
 | home-operations | <contact@home-operations.com> |  |
 
