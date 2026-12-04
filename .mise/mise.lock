@@ -135,24 +135,27 @@ checksum = "sha256:6f3421de3a8cc2ac578c8cfb33b8edde290dde2871bc1bab12e24f2e5caea
 url = "https://get.helm.sh/helm-v4.3.2-darwin-arm64.tar.gz"
 
 [[tools.helm-docs]]
-version = "1.14.2"
+version = "1.15.0"
 backend = "aqua:norwoodj/helm-docs"
-specifiers = ["1.14.2"]
+specifiers = ["1.15.0"]
 
 [tools.helm-docs."platforms.linux-arm64"]
-checksum = "sha256:c3787212332386dcd122debef7848feb165aa701467ae3e3442df7638f3ac4e4"
-url = "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/178327216"
+checksum = "sha256:195c2c39b4b8eea1216ca6edd0628629579f5794ab3454f645d177e62af0f1b7"
+checksum_source = "mise-versions"
+url = "https://github.com/norwoodj/helm-docs/releases/download/v1.15.0/helm-docs_1.15.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/815537411"
 
 [tools.helm-docs."platforms.linux-x64"]
-checksum = "sha256:a8cf72ada34fad93285ba2a452b38bdc5bd52cc9a571236244ec31022928d6cc"
-url = "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/178327210"
+checksum = "sha256:850663a7982bd06713ceb5c986a01b5fe800f9ed67f5bb6c5a4e8caf5cc1f42f"
+checksum_source = "mise-versions"
+url = "https://github.com/norwoodj/helm-docs/releases/download/v1.15.0/helm-docs_1.15.0_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/815537459"
 
 [tools.helm-docs."platforms.macos-arm64"]
-checksum = "sha256:2d8399db5b33d240d5f8985241bcf5483563150b968e3229823822979f3e4b8b"
-url = "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/178327215"
+checksum = "sha256:2087740a5d4380c1c4f024ff1381ea29525099624c425c2d440aec7c3cba28b1"
+checksum_source = "mise-versions"
+url = "https://github.com/norwoodj/helm-docs/releases/download/v1.15.0/helm-docs_1.15.0_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/815537435"
 
 [[tools.jq]]
 version = "1.8.2"
