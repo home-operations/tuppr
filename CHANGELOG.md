@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.17](https://github.com/home-operations/tuppr/compare/0.5.16...0.5.17) (2026-12-05)
+
+
+### Miscellaneous Chores
+
+* **github-action:** update github-actions ([#792](https://github.com/home-operations/tuppr/issues/792)) ([084333b](https://github.com/home-operations/tuppr/commit/084333b8069a4d45b3da98e3bbf16bcc88628273))
+* **go:** update module k8s.io/utils (ca04ba5 → 229abab) ([#789](https://github.com/home-operations/tuppr/issues/789)) ([889588e](https://github.com/home-operations/tuppr/commit/889588e4eebe82cfaf2d269cc6c5b24e4ab9155b))
+* **mise:** update tool github:oxc-project/oxc (0.80.0 → 0.81.0) ([#787](https://github.com/home-operations/tuppr/issues/787)) ([35a1f99](https://github.com/home-operations/tuppr/commit/35a1f997f927e7253b7b2eb0192f83fdbf2ab247))
+* **mise:** update tool helm-docs (1.14.2 → 1.15.0) ([#790](https://github.com/home-operations/tuppr/issues/790)) ([957ca45](https://github.com/home-operations/tuppr/commit/957ca458ee13e710173918682752b2677f81cb19))
+* **mise:** update tool helm-docs (1.15.0 → 1.15.1) ([#791](https://github.com/home-operations/tuppr/issues/791)) ([494f60a](https://github.com/home-operations/tuppr/commit/494f60a8b800ac252d34a573601d80b107df722b))
+* **mise:** update tool node (26.13.1 → v26.14.0) ([#785](https://github.com/home-operations/tuppr/issues/785)) ([806c164](https://github.com/home-operations/tuppr/commit/806c164557c4750ea93975f807a8793d58790fbe))
+* **mise:** update tool pnpm (12.24.0 → 12.25.1) ([#786](https://github.com/home-operations/tuppr/issues/786)) ([0f1d756](https://github.com/home-operations/tuppr/commit/0f1d7567bf8916b11bf9daab2a53b4d1e83e5d0d))
+* **mise:** update tool pnpm (12.25.1 → 12.26.0) ([#794](https://github.com/home-operations/tuppr/issues/794)) ([5ec817a](https://github.com/home-operations/tuppr/commit/5ec817a9ed8bb8cedcbfbf970000cc8e69516069))
+* **npm:** update dependency astro (7.4.13 → 7.4.14) ([#784](https://github.com/home-operations/tuppr/issues/784)) ([8ed0eb8](https://github.com/home-operations/tuppr/commit/8ed0eb83b0801f191937cb5964df9b11ee75d628))
+* **npm:** update dependency mermaid (12.4.0 → 12.4.1) ([#782](https://github.com/home-operations/tuppr/issues/782)) ([10e9f29](https://github.com/home-operations/tuppr/commit/10e9f293b774f3ef5a47f6967faa21b5dab50d11))
+
 ## [0.5.16](https://github.com/home-operations/tuppr/compare/0.5.15...0.5.16) (2026-12-01)
 
 
