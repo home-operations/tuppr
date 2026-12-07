@@ -15,8 +15,8 @@ importers:
         specifier: ^7.4.14
         version: 7.4.14(@types/node@24.19.2)(yaml@2.9.1)
       astro-mermaid:
-        specifier: ^2.2.1
-        version: 2.2.1(astro@7.4.14(@types/node@24.19.2)(yaml@2.9.1))(mermaid@12.4.1)
+        specifier: ^2.2.2
+        version: 2.2.2(astro@7.4.14(@types/node@24.19.2)(yaml@2.9.1))(mermaid@12.4.1)
       mermaid:
         specifier: ^12.4.1
         version: 12.4.1
@@ -894,8 +894,8 @@ packages:
     peerDependencies:
       astro: ^4.0.0-beta || ^5.0.0-beta || ^3.3.0 || ^6.0.0-beta || ^7.0.0
 
-  astro-mermaid@2.2.1:
-    resolution: {integrity: sha512-zKvCIpD/SSCDObICd6x5HDOb9E+PzK8uIoVw1b+C8UjFtrEAyi0vyOlSq7MoxsDxp8jciFAOUAA3snLDyeGcpw==}
+  astro-mermaid@2.2.2:
+    resolution: {integrity: sha512-CHRcenI+Ix4CHp9nbYJoeJ492+/qNonuJv5sa/nPjeeM0J0Gbl3vjtaLM63xgmuI+vW9AjqCoHaAiZxkP8eAOg==}
     peerDependencies:
       '@mermaid-js/layout-elk': ^0.2.0 || ^1.0.0
       astro: '>=4'
@@ -2978,7 +2978,7 @@ snapshots:
       rehype-expressive-code: 0.44.3
       url-extras: 0.1.0
 
-  astro-mermaid@2.2.1(astro@7.4.14(@types/node@24.19.2)(yaml@2.9.1))(mermaid@12.4.1):
+  astro-mermaid@2.2.2(astro@7.4.14(@types/node@24.19.2)(yaml@2.9.1))(mermaid@12.4.1):
     dependencies:
       astro: 7.4.14(@types/node@24.19.2)(yaml@2.9.1)
       import-meta-resolve: 4.2.0
