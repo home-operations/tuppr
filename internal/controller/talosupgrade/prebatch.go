@@ -379,7 +379,7 @@ func (r *Reconciler) observePreBatchHookJob(ctx context.Context, tu *tupprv1alph
 	}
 
 	r.MetricsReporter.RecordHookExecution(tu.Name, hookPhasePreBatch, hook.Name, "failure")
-	failingSince := now
+	failingSince := jobFailedAt(job, now)
 	if state.FailingSince != nil {
 		failingSince = state.FailingSince.Time
 	}
@@ -398,6 +398,19 @@ func (r *Reconciler) observePreBatchHookJob(ctx context.Context, tu *tupprv1alph
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: interval}, nil
+}
+
+// jobFailedAt is when the Job controller marked job Failed, so a failure seen
+// late (controller down, run suspended) doesn't restart the retry timeout. It
+// falls back to now when the condition has no time or one ahead of now.
+func jobFailedAt(job *batchv1.Job, now time.Time) time.Time {
+	for _, c := range job.Status.Conditions {
+		if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue &&
+			!c.LastTransitionTime.IsZero() && c.LastTransitionTime.Before(&metav1.Time{Time: now}) {
+			return c.LastTransitionTime.Time
+		}
+	}
+	return now
 }
 
 // failPreBatchHooks records that the hook at state.Index kept failing past

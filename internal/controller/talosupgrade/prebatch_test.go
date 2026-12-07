@@ -350,6 +350,49 @@ func TestPreBatchHooks_LateObservedResultKeepsJobCompletionTime(t *testing.T) {
 	}
 }
 
+// A failure observed late keeps the Job's failure time, so the retry
+// timeout counts from when the hook failed, not from when it was noticed.
+func TestPreBatchHooks_LateObservedFailureKeepsJobFailureTime(t *testing.T) {
+	retry := &tupprv1alpha1.HookRetrySpec{
+		Timeout:  &metav1.Duration{Duration: time.Minute},
+		Interval: &metav1.Duration{Duration: 10 * time.Second},
+	}
+	tests := []struct {
+		name      string
+		failedAgo time.Duration
+		wantFail  bool
+	}{
+		{name: "noticed past the timeout fails the run", failedAgo: 2 * time.Minute, wantFail: true},
+		{name: "noticed within the timeout retries", failedAgo: 30 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newPreBatchFixture(t, withPreBatchHooks(retry, preBatchHook(testHookDRBD)))
+			f.reconcile(t)
+			job := onePreBatchJob(t, f.cl)
+
+			failed := f.clock.t.Add(-tt.failedAgo)
+			job.Status.Failed = 1
+			job.Status.Conditions = append(job.Status.Conditions, batchv1.JobCondition{
+				Type: batchv1.JobFailed, Status: corev1.ConditionTrue, LastTransitionTime: metav1.Time{Time: failed},
+			})
+			if err := f.cl.Status().Update(context.Background(), &job); err != nil {
+				t.Fatalf("mark job failed: %v", err)
+			}
+			f.reconcile(t)
+
+			state := f.status(t).PreBatchHooks
+			if state == nil || state.FailingSince == nil || !state.FailingSince.Time.Equal(failed) {
+				t.Fatalf("expected FailingSince %s from the job, got %+v", failed, state)
+			}
+			if state.Failed != tt.wantFail {
+				t.Fatalf("expected Failed=%t, got %+v", tt.wantFail, state)
+			}
+		})
+	}
+}
+
 func TestPreBatchHooks_RerunWhenResultDoesNotCoverBatch(t *testing.T) {
 	now := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
 	tests := []struct {
