@@ -278,26 +278,26 @@ checksum = "sha256:1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a
 url = "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz"
 
 [[tools.pnpm]]
-version = "12.26.0"
+version = "12.27.0"
 backend = "aqua:pnpm/pnpm"
-specifiers = ["12.26.0"]
+specifiers = ["12.27.0"]
 
 [tools.pnpm."platforms.linux-arm64"]
-checksum = "sha256:321767eb7939c3d09577fed77d1c0c1b0802b690000f301382ea0b9297e01c2e"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/819897786"
+checksum = "sha256:793a9f711e7fad7d13e2feacf2c561a18c86804d86e2cebc35a0d6f036733f8a"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/832225680"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.linux-x64"]
-checksum = "sha256:1b27412c9d86763b5722a6e563c34f894e9ddcfa8f613d8778a476633b4e4402"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/819897768"
+checksum = "sha256:6b0aafd6ce9018203dc8121818f011f74a822dbc55c172f96061f67f9e0d2e0a"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/832225685"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.macos-arm64"]
-checksum = "sha256:3b71a8a0cf3f1bdb8d65c2d06bf54575201ee4a62b7ec568e874af5c31022760"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.26.0/pnpm-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/819897787"
+checksum = "sha256:431f2f78498f9635cee40570bd96d068e6af65a6c4d04cdd138c7ac9ad6b3152"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/832225664"
 provenance = "github-attestations"
 
 [[tools.setup-envtest]]
