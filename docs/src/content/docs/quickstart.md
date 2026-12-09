@@ -64,7 +64,7 @@ metadata:
 spec:
   kubernetes:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
-    version: v1.37.3
+    version: v1.37.4
 ```
 
 ```bash
