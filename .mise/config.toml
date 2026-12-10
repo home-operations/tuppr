@@ -13,7 +13,7 @@ kube-controller-tools = "v0.23.0"
 kubectl = "1.37.3"
 lefthook = "2.3.1"
 node = "26.15.0"
-"github:oxc-project/oxc" = { version = "0.81.0", version_prefix = "oxfmt_v", matching_regex = "^oxfmt-", rename_exe = "oxfmt" }
+"github:oxc-project/oxc" = { version = "0.82.0", version_prefix = "oxfmt_v", matching_regex = "^oxfmt-", rename_exe = "oxfmt" }
 pnpm = "12.27.0"
 setup-envtest = "0.25.3"
 shellcheck = "0.12.0"
