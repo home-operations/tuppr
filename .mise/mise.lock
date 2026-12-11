@@ -90,9 +90,9 @@ checksum = "sha256:91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0
 url = "https://dl.google.com/go/go1.27.4.darwin-arm64.tar.gz"
 
 [[tools."go:golang.org/x/vuln/cmd/govulncheck"]]
-version = "1.10.0"
+version = "1.11.0"
 backend = "go:golang.org/x/vuln/cmd/govulncheck"
-specifiers = ["v1.10.0"]
+specifiers = ["v1.11.0"]
 
 [[tools.golangci-lint]]
 version = "2.15.0"
@@ -238,26 +238,26 @@ checksum = "sha256:7ac1234e7731e902e5ab2153e2ed29bbe7abddd7b0be5ffd94afb7df47da8
 url = "https://dl.k8s.io/v1.37.3/bin/darwin/arm64/kubectl"
 
 [[tools.lefthook]]
-version = "2.3.1"
+version = "2.3.2"
 backend = "aqua:evilmartians/lefthook"
-specifiers = ["2.3.1"]
+specifiers = ["2.3.2"]
 
 [tools.lefthook."platforms.linux-arm64"]
-checksum = "sha256:18b6075bbab71155da7f4c06d579b81a1611d5327d5381f4978071c966bdac0e"
-url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.1/lefthook_2.3.1_Linux_aarch64.gz"
-url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/834070588"
+checksum = "sha256:41dc054445228747dacbac5f49ff37348e393a8cedfb75b293f3dc42d6d76765"
+url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.2/lefthook_2.3.2_Linux_aarch64.gz"
+url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/846505082"
 provenance = "github-attestations"
 
 [tools.lefthook."platforms.linux-x64"]
-checksum = "sha256:985c0bfedb3f9b255dae7fa89fdccadd1983c7bf90a9f0f878bf43e235e3ea31"
-url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.1/lefthook_2.3.1_Linux_x86_64.gz"
-url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/834070486"
+checksum = "sha256:19fe5263ed5f1139f68c43b7d36427e087f2284f8cec5ae7860acce9cbf0e64f"
+url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.2/lefthook_2.3.2_Linux_x86_64.gz"
+url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/846504938"
 provenance = "github-attestations"
 
 [tools.lefthook."platforms.macos-arm64"]
-checksum = "sha256:d90048211aa0ae4a4ecd54bf29fe9fb62c6ee2998c6de3e7f933e4e65246b7f0"
-url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.1/lefthook_2.3.1_MacOS_arm64.gz"
-url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/834070540"
+checksum = "sha256:bb45e1f599b36e84d113de71661fc46842748f858f7185a180f93b22058e9ddf"
+url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.2/lefthook_2.3.2_MacOS_arm64.gz"
+url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/846504973"
 provenance = "github-attestations"
 
 [[tools.node]]
@@ -278,26 +278,26 @@ checksum = "sha256:6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be
 url = "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz"
 
 [[tools.pnpm]]
-version = "12.27.0"
+version = "12.28.0"
 backend = "aqua:pnpm/pnpm"
-specifiers = ["12.27.0"]
+specifiers = ["12.28.0"]
 
 [tools.pnpm."platforms.linux-arm64"]
-checksum = "sha256:793a9f711e7fad7d13e2feacf2c561a18c86804d86e2cebc35a0d6f036733f8a"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/832225680"
+checksum = "sha256:ba1f5acb84b931e38fc5271251f8e0664081e2fa2ca4de36dd64063e155d4491"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.28.0/pnpm-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/847341900"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.linux-x64"]
-checksum = "sha256:6b0aafd6ce9018203dc8121818f011f74a822dbc55c172f96061f67f9e0d2e0a"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/832225685"
+checksum = "sha256:1ff4db79e0b3d029189e7c1ae8e23e7de1ea0136f180e7e87fcbb283af1e0ee4"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.28.0/pnpm-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/847341906"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.macos-arm64"]
-checksum = "sha256:431f2f78498f9635cee40570bd96d068e6af65a6c4d04cdd138c7ac9ad6b3152"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.27.0/pnpm-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/832225664"
+checksum = "sha256:225ea13d30ad851f9a73ef71afb5b99e23516d6ec53ba53f1766d370ef0f3e1c"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.28.0/pnpm-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/847341901"
 provenance = "github-attestations"
 
 [[tools.setup-envtest]]
