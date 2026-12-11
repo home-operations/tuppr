@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.5.17](https://github.com/home-operations/tuppr/compare/0.5.16...0.5.17) (2026-12-11)
+
+
+### Miscellaneous Chores
+
+* **container:** update image ghcr.io/siderolabs/kubelet (v1.37.3 → v1.37.4) ([#803](https://github.com/home-operations/tuppr/issues/803)) ([6b8a1af](https://github.com/home-operations/tuppr/commit/6b8a1af565be1f60a8003e8a75a77e0529b51e94))
+* **container:** update talos group (v1.14.7 → v1.14.8) ([#806](https://github.com/home-operations/tuppr/issues/806)) ([77e51d8](https://github.com/home-operations/tuppr/commit/77e51d89b3fa1bf5ae45d07292d9e93276fd79ec))
+* **github-action:** update action jdx/mise-action (v5.5.0 → v5.6.0) ([#812](https://github.com/home-operations/tuppr/issues/812)) ([703c5c5](https://github.com/home-operations/tuppr/commit/703c5c5bd14a2ac10e46de393a1aa6820c7b0ed3))
+* **github-action:** update github-actions ([#792](https://github.com/home-operations/tuppr/issues/792)) ([084333b](https://github.com/home-operations/tuppr/commit/084333b8069a4d45b3da98e3bbf16bcc88628273))
+* **go:** update kubernetes monorepo (v0.37.3 → v0.37.4) ([#804](https://github.com/home-operations/tuppr/issues/804)) ([a04e95c](https://github.com/home-operations/tuppr/commit/a04e95cbef3da429a174099e88a0a0c1cfb7a101))
+* **go:** update module github.com/onsi/ginkgo/v2 (v2.35.0 → v2.36.0) ([#800](https://github.com/home-operations/tuppr/issues/800)) ([dfedd55](https://github.com/home-operations/tuppr/commit/dfedd553ad720bc51f87b4354c1af61d5df4cb8c))
+* **go:** update module github.com/onsi/gomega (v1.44.0 → v1.45.0) ([#801](https://github.com/home-operations/tuppr/issues/801)) ([c998770](https://github.com/home-operations/tuppr/commit/c99877029c5ce2b740ea68b73ea201945f1b3df7))
+* **go:** update module google.golang.org/grpc (v1.85.0 → v1.85.1) ([#807](https://github.com/home-operations/tuppr/issues/807)) ([d3dfc51](https://github.com/home-operations/tuppr/commit/d3dfc51d53490c814d78bc8c6cc1605036d9485b))
+* **go:** update module k8s.io/utils (229abab → 0fdc4ec) ([#805](https://github.com/home-operations/tuppr/issues/805)) ([a362f05](https://github.com/home-operations/tuppr/commit/a362f05005825b05f6fcc7cdc5a1cd84213c9c5d))
+* **go:** update module k8s.io/utils (ca04ba5 → 229abab) ([#789](https://github.com/home-operations/tuppr/issues/789)) ([889588e](https://github.com/home-operations/tuppr/commit/889588e4eebe82cfaf2d269cc6c5b24e4ab9155b))
+* **mise:** update mise tools ([#813](https://github.com/home-operations/tuppr/issues/813)) ([9924add](https://github.com/home-operations/tuppr/commit/9924addb051d67325220dec272fe90740c8cdef6))
+* **mise:** update tool github:oxc-project/oxc (0.80.0 → 0.81.0) ([#787](https://github.com/home-operations/tuppr/issues/787)) ([35a1f99](https://github.com/home-operations/tuppr/commit/35a1f997f927e7253b7b2eb0192f83fdbf2ab247))
+* **mise:** update tool github:oxc-project/oxc (0.81.0 → 0.82.0) ([#810](https://github.com/home-operations/tuppr/issues/810)) ([9aeb3e0](https://github.com/home-operations/tuppr/commit/9aeb3e08f1281653d11fbcbc4286648545f73247))
+* **mise:** update tool helm (4.3.2 → 4.3.3) ([#808](https://github.com/home-operations/tuppr/issues/808)) ([15501ca](https://github.com/home-operations/tuppr/commit/15501cacd8f3b5decab752846d169844d8103e92))
+* **mise:** update tool helm-docs (1.14.2 → 1.15.0) ([#790](https://github.com/home-operations/tuppr/issues/790)) ([957ca45](https://github.com/home-operations/tuppr/commit/957ca458ee13e710173918682752b2677f81cb19))
+* **mise:** update tool helm-docs (1.15.0 → 1.15.1) ([#791](https://github.com/home-operations/tuppr/issues/791)) ([494f60a](https://github.com/home-operations/tuppr/commit/494f60a8b800ac252d34a573601d80b107df722b))
+* **mise:** update tool lefthook (2.2.4 → 2.3.0) ([#798](https://github.com/home-operations/tuppr/issues/798)) ([5d22343](https://github.com/home-operations/tuppr/commit/5d22343394786cc42df798856303e0136db092da))
+* **mise:** update tool lefthook (2.3.0 → 2.3.1) ([#799](https://github.com/home-operations/tuppr/issues/799)) ([97d308a](https://github.com/home-operations/tuppr/commit/97d308ad56e138dce4751476547ffad030eba1a2))
+* **mise:** update tool node (26.13.1 → v26.14.0) ([#785](https://github.com/home-operations/tuppr/issues/785)) ([806c164](https://github.com/home-operations/tuppr/commit/806c164557c4750ea93975f807a8793d58790fbe))
+* **mise:** update tool node (26.14.0 → v26.15.0) ([#809](https://github.com/home-operations/tuppr/issues/809)) ([f247be7](https://github.com/home-operations/tuppr/commit/f247be7d8636c7bbd9f75d2500f7b48069841345))
+* **mise:** update tool pnpm (12.24.0 → 12.25.1) ([#786](https://github.com/home-operations/tuppr/issues/786)) ([0f1d756](https://github.com/home-operations/tuppr/commit/0f1d7567bf8916b11bf9daab2a53b4d1e83e5d0d))
+* **mise:** update tool pnpm (12.25.1 → 12.26.0) ([#794](https://github.com/home-operations/tuppr/issues/794)) ([5ec817a](https://github.com/home-operations/tuppr/commit/5ec817a9ed8bb8cedcbfbf970000cc8e69516069))
+* **mise:** update tool pnpm (12.26.0 → 12.27.0) ([#802](https://github.com/home-operations/tuppr/issues/802)) ([aac6664](https://github.com/home-operations/tuppr/commit/aac666432f8617bdfe64032500177e218bcfab74))
+* **mise:** update tool shellcheck (0.11.0 → 0.12.0) ([#795](https://github.com/home-operations/tuppr/issues/795)) ([cd027f3](https://github.com/home-operations/tuppr/commit/cd027f36c8057fc39298f97fd615e7fa784c38d9))
+* **npm:** update dependency astro (7.4.13 → 7.4.14) ([#784](https://github.com/home-operations/tuppr/issues/784)) ([8ed0eb8](https://github.com/home-operations/tuppr/commit/8ed0eb83b0801f191937cb5964df9b11ee75d628))
+* **npm:** update dependency astro-mermaid (2.2.1 → 2.2.2) ([#797](https://github.com/home-operations/tuppr/issues/797)) ([4a1ca0e](https://github.com/home-operations/tuppr/commit/4a1ca0e7914771eff3c4256a1045b368483e8825))
+* **npm:** update dependency mermaid (12.4.0 → 12.4.1) ([#782](https://github.com/home-operations/tuppr/issues/782)) ([10e9f29](https://github.com/home-operations/tuppr/commit/10e9f293b774f3ef5a47f6967faa21b5dab50d11))
+* **npm:** update dependency starlight-links-validator (0.27.1 → 0.27.2) ([#811](https://github.com/home-operations/tuppr/issues/811)) ([4520e5d](https://github.com/home-operations/tuppr/commit/4520e5d60323cfe59a30674bbce0f18aeeeac429))
+
 ## [0.5.16](https://github.com/home-operations/tuppr/compare/0.5.15...0.5.16) (2026-12-01)
 
 
