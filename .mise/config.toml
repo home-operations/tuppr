@@ -1,7 +1,7 @@
 min_version = "2026.11.1"
 
 [tools]
-go = "1.27.4"
+go = "1.27.5"
 "go:golang.org/x/vuln/cmd/govulncheck" = "v1.11.0"
 golangci-lint = "2.15.0"
 helm = "4.3.3"
