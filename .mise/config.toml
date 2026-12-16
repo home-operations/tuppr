@@ -21,7 +21,7 @@ stern = "1.35.0"
 talosctl = "1.14.8"
 zizmor = "1.33.1"
 "aqua:dadav/helm-schema" = "0.24.0"
-yq = "4.54.3"
+yq = "4.55.1"
 
 [tasks.manifests]
 description = "Generate CRD, RBAC, and webhook manifests"
