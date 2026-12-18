@@ -20,7 +20,7 @@ shellcheck = "0.12.0"
 stern = "1.35.0"
 talosctl = "1.14.8"
 zizmor = "1.33.1"
-"aqua:dadav/helm-schema" = "0.24.0"
+"aqua:dadav/helm-schema" = "0.25.0"
 yq = "4.55.1"
 
 [tasks.manifests]

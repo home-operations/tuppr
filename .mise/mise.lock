@@ -3,24 +3,27 @@
 lockfile_version = 4
 
 [[tools."aqua:dadav/helm-schema"]]
-version = "0.24.0"
+version = "0.25.0"
 backend = "aqua:dadav/helm-schema"
-specifiers = ["0.24.0"]
+specifiers = ["0.25.0"]
 
 [tools."aqua:dadav/helm-schema"."platforms.linux-arm64"]
-checksum = "sha256:c1e7221a2298eee31e409f9781a04a923a03ae6bb3e2c936b62b00881264224b"
-url = "https://github.com/dadav/helm-schema/releases/download/0.24.0/helm-schema_0.24.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/654252841"
+checksum = "sha256:1be8e73913c6b120387e145f4c6638627ec5706bb92f0d3b216f90fa3d677102"
+checksum_source = "mise-versions"
+url = "https://github.com/dadav/helm-schema/releases/download/0.25.0/helm-schema_0.25.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/886758229"
 
 [tools."aqua:dadav/helm-schema"."platforms.linux-x64"]
-checksum = "sha256:0a075160075216d820385aa3dfb738052fee6cea56802de1551d1bda60c26f36"
-url = "https://github.com/dadav/helm-schema/releases/download/0.24.0/helm-schema_0.24.0_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/654252883"
+checksum = "sha256:f7a60e52d049e3c5be59e294fe47f993870f691da98e7a0a5bd4f090a59724ab"
+checksum_source = "mise-versions"
+url = "https://github.com/dadav/helm-schema/releases/download/0.25.0/helm-schema_0.25.0_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/886758232"
 
 [tools."aqua:dadav/helm-schema"."platforms.macos-arm64"]
-checksum = "sha256:bfe5b19b2d65e2dda2d6805166683465d2acc08527ceb4d706bedddd87e654a4"
-url = "https://github.com/dadav/helm-schema/releases/download/0.24.0/helm-schema_0.24.0_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/654252875"
+checksum = "sha256:6313ef9d683184f314ba333798d07c5d97d3cb92f0efbab98de046b4e684df4f"
+checksum_source = "mise-versions"
+url = "https://github.com/dadav/helm-schema/releases/download/0.25.0/helm-schema_0.25.0_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/886758165"
 
 [[tools.cosign]]
 version = "3.1.6"
