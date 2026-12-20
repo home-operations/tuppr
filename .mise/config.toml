@@ -12,7 +12,7 @@ kind = "0.33.0"
 kube-controller-tools = "v0.23.0"
 kubectl = "1.38.0"
 lefthook = "2.3.3"
-node = "26.15.0"
+node = "26.15.1"
 "github:oxc-project/oxc" = { version = "0.83.0", version_prefix = "oxfmt_v", matching_regex = "^oxfmt-", rename_exe = "oxfmt" }
 pnpm = "12.29.0"
 setup-envtest = "0.25.3"
