@@ -1010,6 +1010,16 @@ func (r *Reconciler) drainNode(ctx context.Context, nodeName string, drainSpec *
 	return nil
 }
 
+// imageRepo returns an image ref without its tag and digest, and whether it had
+// either. A colon before the last slash belongs to the registry's port.
+func imageRepo(ref string) (string, bool) {
+	repo, _, hasDigest := strings.Cut(ref, "@")
+	if tag := strings.LastIndexByte(repo, ':'); tag > strings.LastIndexByte(repo, '/') {
+		return repo[:tag], true
+	}
+	return repo, hasDigest
+}
+
 // Matches the canonical generic installer and any mirror that keeps the "/siderolabs/installer" suffix.
 func looksLikeGenericInstaller(repo string) bool {
 	return repo == constants.GenericInstallerRepo || strings.HasSuffix(repo, "/siderolabs/installer")
@@ -1088,7 +1098,7 @@ func (r *Reconciler) buildTalosUpgradeImage(ctx context.Context, talosUpgrade *t
 		return targetImage, nil
 	}
 
-	repo, _, ok := strings.Cut(currentImage, ":")
+	repo, ok := imageRepo(currentImage)
 	if !ok || repo == "" {
 		return "", fmt.Errorf("invalid current image format for node %s: %s", nodeName, currentImage)
 	}
