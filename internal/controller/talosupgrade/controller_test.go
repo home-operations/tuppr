@@ -3398,6 +3398,31 @@ func TestTalosBuildTalosUpgradeImage_VersionSwapsPrivateRegistry(t *testing.T) {
 	}
 }
 
+func TestTalosBuildTalosUpgradeImage_VersionSwapsRegistryWithPort(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName, withFinalizer)
+	tu.Spec.Talos.Version = fakeTalosVersion
+
+	node := newNode(fakeNodeA, testNodeIP1)
+
+	tc := &mockTalosClient{
+		installImages: map[string]string{testNodeIP1: "registry.example.com:5000/talos/abc123:v1.11.0"},
+	}
+
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu, node).WithStatusSubresource(tu).Build()
+	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+	image, err := r.buildTalosUpgradeImage(context.Background(), tu, fakeNodeA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	expected := "registry.example.com:5000/talos/abc123:" + fakeTalosVersion
+	if image != expected {
+		t.Fatalf("expected %s, got %s", expected, image)
+	}
+}
+
 func TestTalosBuildTalosUpgradeImage_MovesVanillaGenericInstallerToFactory(t *testing.T) {
 	scheme := newTestScheme()
 	tu := newTalosUpgrade(testUpgradeName, withFinalizer)
