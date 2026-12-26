@@ -1088,7 +1088,8 @@ func (r *Reconciler) buildTalosUpgradeImage(ctx context.Context, talosUpgrade *t
 		return targetImage, nil
 	}
 
-	repo, _, ok := strings.Cut(currentImage, ":")
+	// The tag is after the last ':' in the last path segment; an earlier ':' is a registry port.
+	repo, ok := splitImageRepo(currentImage)
 	if !ok || repo == "" {
 		return "", fmt.Errorf("invalid current image format for node %s: %s", nodeName, currentImage)
 	}
@@ -1132,6 +1133,17 @@ func (r *Reconciler) buildTalosUpgradeImage(ctx context.Context, talosUpgrade *t
 	targetImage := fmt.Sprintf("%s:%s", repo, targetVersion)
 	logger.V(1).Info("Built target image", "node", nodeName, "targetImage", targetImage, "targetVersion", targetVersion)
 	return targetImage, nil
+}
+
+// splitImageRepo returns the repository part of image, dropping the tag. The tag
+// follows the last ':' in the final path segment, so a registry port such as
+// host:5000/path:tag keeps both the port and the path.
+func splitImageRepo(image string) (string, bool) {
+	tagIdx := strings.LastIndex(image, ":")
+	if tagIdx < 0 || tagIdx < strings.LastIndex(image, "/") {
+		return "", false
+	}
+	return image[:tagIdx], true
 }
 
 type nodeVersionMismatchError struct {
