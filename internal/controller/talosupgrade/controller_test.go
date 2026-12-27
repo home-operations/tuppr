@@ -3858,6 +3858,9 @@ func TestTalosBuildTalosUpgradeImage_RefusesSchematicMismatch(t *testing.T) {
 	if !strings.Contains(err.Error(), "new-schematic") {
 		t.Fatalf("error should name the runtime schematic; got: %v", err)
 	}
+	if !strings.Contains(err.Error(), "upgrade it to that image manually") {
+		t.Fatalf("error should offer the manual upgrade; got: %v", err)
+	}
 }
 
 func TestTalosBuildTalosUpgradeImage_RefusesPrivateMirrorOfGenericWithExtensions(t *testing.T) {
