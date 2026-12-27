@@ -488,6 +488,12 @@ func TestValidateMaintenanceWindows_Valid(t *testing.T) {
 	}
 }
 
+func TestValidateMaintenanceWindows_RareScheduleIsValid(t *testing.T) {
+	if _, err := ValidateMaintenanceWindows(mwSpec(mwWindow("0 0 29 2 THU", 4*time.Hour, "UTC"))); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestValidateMaintenanceWindows_Rejections(t *testing.T) {
 	tests := []struct {
 		name string

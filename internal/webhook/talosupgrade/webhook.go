@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -62,7 +63,7 @@ func (v *Validator) ValidateUpdate(ctx context.Context, old, t *tupprv1alpha1.Ta
 	}
 	// Removing the finalizer is an update too, so a spec that no longer passes
 	// validation must not keep a deleted resource from going away.
-	if t.DeletionTimestamp != nil {
+	if t.DeletionTimestamp != nil && equality.Semantic.DeepEqual(old.Spec, t.Spec) {
 		return nil, nil
 	}
 	// Only a changed target or selector re-checks the upgrade path, so a

@@ -89,8 +89,8 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 	}
 
 	if !kubernetesUpgrade.Status.Phase.IsActive() {
-		if result, done, err := r.checkMaintenanceWindow(ctx, kubernetesUpgrade); done {
-			return result, err
+		if result, done := r.checkMaintenanceWindow(ctx, kubernetesUpgrade); done {
+			return result, nil
 		}
 		if result, done := r.checkCoordination(ctx, kubernetesUpgrade); done {
 			return result, nil
@@ -160,8 +160,8 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 	// The window gate above is skipped once the run is active, and a run
 	// waiting on health checks is (HealthChecking). Checks that pass after
 	// the window closed must not start the upgrade.
-	if result, done, err := r.checkMaintenanceWindow(ctx, kubernetesUpgrade); done {
-		return result, err
+	if result, done := r.checkMaintenanceWindow(ctx, kubernetesUpgrade); done {
+		return result, nil
 	}
 
 	return r.startUpgrade(ctx, kubernetesUpgrade)
@@ -213,12 +213,12 @@ func (r *Reconciler) waitForHealthChecks(ctx context.Context, kubernetesUpgrade 
 	return ctrl.Result{}, false
 }
 
-func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool, error) {
+func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool) {
 	logger := log.FromContext(ctx)
 
 	maintenanceRes, err := maintenance.CheckWindow(kubernetesUpgrade.Spec.Maintenance, r.Now.Now())
 	if err != nil {
-		return ctrl.Result{RequeueAfter: time.Second * 30}, true, err
+		return r.reportReconcileError(ctx, kubernetesUpgrade, upgradeaudit.ReasonCheckMaintenanceWindow, "evaluate maintenance window", 30*time.Second, err), true
 	}
 	if !maintenanceRes.Allowed {
 		requeueAfter := maintenanceRes.RequeueAfter(r.Now.Now())
@@ -230,10 +230,10 @@ func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, kubernetesUpgra
 		}); err != nil {
 			logger.Error(err, "Failed to update status for maintenance window")
 		}
-		return ctrl.Result{RequeueAfter: requeueAfter}, true, nil
+		return ctrl.Result{RequeueAfter: requeueAfter}, true
 	}
 	r.MetricsReporter.RecordMaintenanceWindow(metrics.UpgradeTypeKubernetes, kubernetesUpgrade.Name, true, nil)
-	return ctrl.Result{}, false, nil
+	return ctrl.Result{}, false
 }
 
 func (r *Reconciler) checkCoordination(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool) {

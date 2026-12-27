@@ -18,7 +18,7 @@ import (
 
 	tupprv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	"github.com/home-operations/tuppr/internal/constants"
-	"github.com/netresearch/go-cron"
+	"github.com/home-operations/tuppr/internal/controller/maintenance"
 	talosclientconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
 )
 
@@ -217,14 +217,8 @@ func ValidateMaintenanceWindow(window *tupprv1alpha1.WindowSpec) (admission.Warn
 	if err != nil {
 		return nil, err
 	}
-	specParser := cron.MustNewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-
-	sched, err := specParser.Parse(window.Start)
-	if err != nil {
+	if _, err := maintenance.ParseSchedule(window.Start); err != nil {
 		return nil, err
-	}
-	if sched.Next(time.Now()).IsZero() {
-		return nil, fmt.Errorf("schedule %q never fires", window.Start)
 	}
 	if window.Duration.Duration <= 0 {
 		return nil, errors.New("duration must be positive")

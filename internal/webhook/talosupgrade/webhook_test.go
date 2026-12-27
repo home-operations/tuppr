@@ -379,9 +379,15 @@ func TestTalosUpgrade_ValidateUpdate_DeletedResourceSkipsSpecValidation(t *testi
 	}
 
 	now := metav1.Now()
-	updated.DeletionTimestamp = &now
+	old.DeletionTimestamp, updated.DeletionTimestamp = &now, &now
+	old.Finalizers = []string{"tuppr.home-operations.com/test"}
 	if _, err := v.ValidateUpdate(context.Background(), old, updated); err != nil {
-		t.Fatalf("expected update of a deleted resource to be allowed, got: %v", err)
+		t.Fatalf("expected the finalizer removal to be allowed, got: %v", err)
+	}
+
+	updated.Spec.Talos.Version = "v1.12.0"
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err == nil {
+		t.Fatal("expected a spec change on a deleted resource to be validated")
 	}
 }
 
