@@ -320,20 +320,28 @@ spec:
   hooks:
     pre:
       - name: ceph-set-noout
-        image: ghcr.io/rook/rook:v1.18.7
-        command: ["sh", "-c"]
-        args: ["ceph osd set noout"]
-        envFrom:
-          - secretRef:
-              name: rook-ceph-mon
+        image: registry.k8s.io/kubectl:v1.38.0
+        args:
+          ["-n", "rook-ceph", "exec", "deploy/rook-ceph-tools", "--", "ceph", "osd", "set", "noout"]
+        serviceAccountName: tuppr-ceph-hooks
+        backoffLimit: 4 # the toolbox pod may be restarting
     post:
       - name: ceph-unset-noout
-        image: ghcr.io/rook/rook:v1.18.7
-        command: ["sh", "-c"]
-        args: ["ceph osd unset noout"]
-        envFrom:
-          - secretRef:
-              name: rook-ceph-mon
+        image: registry.k8s.io/kubectl:v1.38.0
+        args:
+          [
+            "-n",
+            "rook-ceph",
+            "exec",
+            "deploy/rook-ceph-tools",
+            "--",
+            "ceph",
+            "osd",
+            "unset",
+            "noout",
+          ]
+        serviceAccountName: tuppr-ceph-hooks
+        backoffLimit: 4 # the toolbox pod may be restarting
   healthChecks:
     # noout puts Ceph in HEALTH_WARN, so this check only gates the initial run
     - apiVersion: ceph.rook.io/v1
@@ -343,6 +351,54 @@ spec:
       expr: status.ceph.health in ["HEALTH_OK"]
       skipAfterPreHooks: true
 ```
+
+The example runs `ceph` inside the
+[Rook toolbox](https://rook.io/docs/rook/latest-release/Troubleshooting/ceph-toolbox/),
+so the Ceph credentials stay in the `rook-ceph` namespace. It needs the toolbox
+Deployment (`toolbox.enabled: true` in the `rook-ceph-cluster` chart) and a
+service account that can exec into it:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tuppr-ceph-hooks
+  namespace: system-upgrade # the namespace tuppr is installed into
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tuppr-ceph-hooks
+  namespace: rook-ceph
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["rook-ceph-tools"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tuppr-ceph-hooks
+  namespace: rook-ceph
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tuppr-ceph-hooks
+subjects:
+  - kind: ServiceAccount
+    name: tuppr-ceph-hooks
+    namespace: system-upgrade
+```
+
+This role can exec into every pod in `rook-ceph`, so do not use the service
+account for anything else.
 
 - **Pre-hooks** run sequentially after the initial health check, before any node
   is touched. A failed pre-hook skips the upgrade and marks the run `Failed`
