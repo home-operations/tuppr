@@ -12,6 +12,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 const (
@@ -562,6 +563,7 @@ func TestBatchFailure_RunsPostHooksThenFails(t *testing.T) {
 			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
 
 			reconcileTalos(t, r, testUpgradeName)
+			reconcileTalos(t, r, testUpgradeName)
 			updated := getTalosUpgrade(t, cl, testUpgradeName)
 			if updated.Status.Phase != tupprv1alpha1.JobPhasePostHook {
 				t.Fatalf("expected PostHook after the batch failed, got %s (%s)", updated.Status.Phase, updated.Status.Message)
@@ -596,7 +598,7 @@ func TestBatchFailure_RunsPostHooksThenFails(t *testing.T) {
 
 // Resetting a run mid post-hooks must not leave the previous run's hook Job
 // racing the new run's hooks, nor have it counted as the new run's.
-func TestRunReset_DeletesHookJobs(t *testing.T) {
+func TestRunReset_WaitsForHookJobsToStop(t *testing.T) {
 	resetAnnotation := func(tu *tupprv1alpha1.TalosUpgrade) {
 		tu.Annotations = map[string]string{constants.ResetAnnotation: "now"}
 	}
@@ -691,6 +693,136 @@ func TestRunReset_DeletesHookJobs(t *testing.T) {
 				if jobs := listHookJobs(t, cl, hookPhasePost); len(jobs) != 0 {
 					t.Fatalf("expected the previous run's hook job gone, got %d", len(jobs))
 				}
+			}
+		})
+	}
+}
+
+// The deletion event of a finished hook Job can wake the controller before the
+// cache has the advanced hook index. The hook must not run a second time.
+func TestFindActiveHookJob_FinishedJobBeingDeletedStillCounts(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade("tu",
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhasePostHook),
+		withHooks(nil, []tupprv1alpha1.HookSpec{cephNoutHook("unset-noout", "unset")}),
+	)
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tu).WithStatusSubresource(tu).Build()
+	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+
+	reconcileTalos(t, r, "tu")
+	job := listHookJobs(t, cl, hookPhasePost)[0]
+	job.Finalizers = append(job.Finalizers, "test.tuppr/pod-stopping")
+	if err := cl.Update(context.Background(), &job); err != nil {
+		t.Fatalf("hold the hook job: %v", err)
+	}
+	markJobSucceeded(t, cl, job)
+	if err := cl.Delete(context.Background(), &job); err != nil {
+		t.Fatalf("delete the hook job: %v", err)
+	}
+
+	reconcileTalos(t, r, "tu")
+	if jobs := listHookJobs(t, cl, hookPhasePost); len(jobs) != 1 {
+		t.Fatalf("expected the finished hook not to run again, got %d jobs", len(jobs))
+	}
+	if idx := getTalosUpgrade(t, cl, "tu").Status.PostHookIndex; idx != 1 {
+		t.Fatalf("expected the finished hook counted, got postHookIndex %d", idx)
+	}
+}
+
+// A reset can follow so closely on the start of a hook that the cache does not
+// have its Job yet.
+func TestRunReset_HoldsForHookJobMissingFromCache(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade("tu",
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhasePostHook),
+		withHooks(nil, []tupprv1alpha1.HookSpec{cephNoutHook("unset-noout", "unset")}),
+	)
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tu).WithStatusSubresource(tu).Build()
+	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+	reconcileTalos(t, r, "tu")
+
+	current := getTalosUpgrade(t, cl, "tu")
+	current.Annotations = map[string]string{constants.ResetAnnotation: "now"}
+	if err := cl.Update(context.Background(), current); err != nil {
+		t.Fatalf("update TalosUpgrade: %v", err)
+	}
+	r.APIReader = cl
+	r.Client = interceptor.NewClient(cl, interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*batchv1.JobList); ok {
+				return nil
+			}
+			return c.List(ctx, list, opts...)
+		},
+	})
+
+	reconcileTalos(t, r, "tu")
+	if got := getTalosUpgrade(t, cl, "tu").Status.Phase; got != tupprv1alpha1.JobPhasePostHook {
+		t.Fatalf("expected the reset held in PostHook, got %s", got)
+	}
+	if jobs := listHookJobs(t, cl, hookPhasePost); len(jobs) != 0 {
+		t.Fatalf("expected the hook job deleted, got %d", len(jobs))
+	}
+}
+
+// A reset waits for the old hook Jobs on the API server, so the cache can still
+// show one when the new run reaches the same hook.
+func TestFindActiveHookJob_IgnoresJobGoneFromAPIServer(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade("tu",
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhasePostHook),
+		withHooks(nil, []tupprv1alpha1.HookSpec{cephNoutHook("unset-noout", "unset")}),
+	)
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tu).WithStatusSubresource(tu).Build()
+	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+	reconcileTalos(t, r, "tu")
+	markJobSucceeded(t, cl, listHookJobs(t, cl, hookPhasePost)[0])
+
+	live := getTalosUpgrade(t, cl, "tu")
+	live.ResourceVersion = ""
+	r.APIReader = fake.NewClientBuilder().WithScheme(scheme).WithObjects(live).Build()
+	reconcileTalos(t, r, "tu")
+	if idx := getTalosUpgrade(t, cl, "tu").Status.PostHookIndex; idx != 0 {
+		t.Fatalf("expected the old hook job not to count, got postHookIndex %d", idx)
+	}
+	if jobs := listHookJobs(t, cl, hookPhasePost); len(jobs) != 2 {
+		t.Fatalf("expected the new run to start its own hook, got %d jobs", len(jobs))
+	}
+}
+
+// The cached TalosUpgrade can lag the status write that finished a hook or
+// reset the run, while the hook Job is already gone.
+func TestStartHookJob_WaitsForStaleCache(t *testing.T) {
+	tests := []struct {
+		name string
+		live func(*tupprv1alpha1.TalosUpgradeStatus)
+	}{
+		{name: "hook already counted", live: func(s *tupprv1alpha1.TalosUpgradeStatus) { s.PostHookIndex = 1 }},
+		{name: "run already reset", live: func(s *tupprv1alpha1.TalosUpgradeStatus) { s.Phase = tupprv1alpha1.JobPhasePending }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade("tu",
+				withFinalizer,
+				withPhase(tupprv1alpha1.JobPhasePostHook),
+				withHooks(nil, []tupprv1alpha1.HookSpec{cephNoutHook("unset-noout", "unset")}),
+			)
+			live := tu.DeepCopy()
+			tt.live(&live.Status)
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tu).WithStatusSubresource(tu).Build()
+			r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+			r.APIReader = fake.NewClientBuilder().WithScheme(scheme).WithObjects(live).Build()
+
+			result := reconcileTalos(t, r, "tu")
+			if jobs := listHookJobs(t, cl, hookPhasePost); len(jobs) != 0 {
+				t.Fatalf("expected no hook started from a stale cache, got %d jobs", len(jobs))
+			}
+			if result.RequeueAfter == 0 {
+				t.Fatal("expected a requeue once the cache has caught up")
 			}
 		})
 	}
