@@ -321,6 +321,35 @@ func TestKubernetesUpgrade_ValidateUpdate_AllowsNoSpecChangeWhileInProgress(t *t
 	}
 }
 
+func TestKubernetesUpgrade_ValidateUpdate_DeletedResourceSkipsSpecValidation(t *testing.T) {
+	neverFires := func(ku *tupprv1alpha1.KubernetesUpgrade) {
+		ku.Spec.Maintenance = &tupprv1alpha1.MaintenanceSpec{
+			Windows: []tupprv1alpha1.WindowSpec{
+				{Start: "0 0 30 2 *", Duration: metav1.Duration{Duration: 4 * time.Hour}, Timezone: "UTC"},
+			},
+		}
+	}
+	old := newKubernetesUpgrade("test", neverFires)
+	updated := newKubernetesUpgrade("test", neverFires)
+	v := newK8sValidator(talosConfigSecret(testNamespace, validTalosConfig()))
+
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err == nil {
+		t.Fatal("expected the schedule to be rejected before deletion")
+	}
+
+	now := metav1.Now()
+	old.DeletionTimestamp, updated.DeletionTimestamp = &now, &now
+	old.Finalizers = []string{"tuppr.home-operations.com/test"}
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err != nil {
+		t.Fatalf("expected the finalizer removal to be allowed, got: %v", err)
+	}
+
+	updated.Spec.Kubernetes.Version = "v1.35.0"
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err == nil {
+		t.Fatal("expected a spec change on a deleted resource to be validated")
+	}
+}
+
 func TestKubernetesUpgrade_ValidateUpdate_AllowsSpecChangeWhenNotInProgress(t *testing.T) {
 	for _, phase := range []tupprv1alpha1.JobPhase{tupprv1alpha1.JobPhasePending, tupprv1alpha1.JobPhaseCompleted, tupprv1alpha1.JobPhaseFailed, ""} {
 		t.Run("phase_"+string(phase), func(t *testing.T) {

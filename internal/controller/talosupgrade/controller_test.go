@@ -1912,9 +1912,10 @@ func TestTalosReconcile_FailedOffTargetJobWithOldVersion_FailsImmediately(t *tes
 	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
 
 	result := reconcileTalos(t, r, testUpgradeName)
-	if result.RequeueAfter != 5*time.Minute {
-		t.Fatalf("expected 5m failed requeue, got: %v", result.RequeueAfter)
+	if result.RequeueAfter != 5*time.Second {
+		t.Fatalf("expected 5s requeue to stop on the failure, got: %v", result.RequeueAfter)
 	}
+	reconcileTalos(t, r, testUpgradeName)
 
 	updated := getTalosUpgrade(t, cl, testUpgradeName)
 	if updated.Status.Phase != tupprv1alpha1.JobPhaseFailed {
@@ -3405,6 +3406,41 @@ func TestTalosBuildTalosUpgradeImage_VersionSwapsPrivateRegistry(t *testing.T) {
 	}
 }
 
+func TestTalosBuildTalosUpgradeImage_KeepsRegistryPort(t *testing.T) {
+	tests := []struct {
+		name      string
+		schematic string
+	}{
+		{name: "no runtime schematic"},
+		{name: "matching runtime schematic", schematic: testabc},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName, withFinalizer)
+			tu.Spec.Talos.Version = fakeTalosVersion
+			node := newNode(fakeNodeA, testNodeIP1)
+			tc := &mockTalosClient{
+				installImages: map[string]string{testNodeIP1: "registry.example.com:5000/metal-installer/abc:v1.11.0"},
+				extensions:    map[string]talos.ExtensionInfo{testNodeIP1: {Schematic: tt.schematic}},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, node).WithStatusSubresource(tu).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+			image, err := r.buildTalosUpgradeImage(context.Background(), tu, fakeNodeA)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			expected := "registry.example.com:5000/metal-installer/abc:" + fakeTalosVersion
+			if image != expected {
+				t.Fatalf("expected %s, got %s", expected, image)
+			}
+		})
+	}
+}
+
 func TestTalosBuildTalosUpgradeImage_MovesVanillaGenericInstallerToFactory(t *testing.T) {
 	scheme := newTestScheme()
 	tu := newTalosUpgrade(testUpgradeName, withFinalizer)
@@ -3561,6 +3597,31 @@ func TestFactoryInstallerRepo(t *testing.T) {
 			got, ok := factoryInstallerRepo(tt.platform)
 			if got != tt.want || ok != tt.ok {
 				t.Fatalf("factoryInstallerRepo(%q) = (%q, %t), want (%q, %t)", tt.platform, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestImageRepo(t *testing.T) {
+	const tag = ":v1.11.0"
+	digest := "@sha256:" + strings.Repeat("0", 64)
+
+	repos := []string{
+		"installer",
+		"registry.example.com/installer/abc",
+		"registry.example.com:5000/installer/abc",
+		"[fd00::5]:5000/installer/abc",
+	}
+
+	for _, repo := range repos {
+		t.Run(repo, func(t *testing.T) {
+			for _, suffix := range []string{tag, digest, tag + digest} {
+				if got, ok := imageRepo(repo + suffix); got != repo || !ok {
+					t.Errorf("imageRepo(%q) = %q, %t, want %q, true", repo+suffix, got, ok, repo)
+				}
+			}
+			if _, ok := imageRepo(repo); ok {
+				t.Errorf("imageRepo(%q) is ok without a tag or digest", repo)
 			}
 		})
 	}
@@ -3803,6 +3864,9 @@ func TestTalosBuildTalosUpgradeImage_RefusesSchematicMismatch(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "new-schematic") {
 		t.Fatalf("error should name the runtime schematic; got: %v", err)
+	}
+	if !strings.Contains(err.Error(), "upgrade it to that image manually") {
+		t.Fatalf("error should offer the manual upgrade; got: %v", err)
 	}
 }
 
@@ -4942,12 +5006,21 @@ func TestTalosReconcile_RebootingNodeAfterJobGC_TimesOut(t *testing.T) {
 func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 	const previousVersion = "v1.11.0"
 	permissionDenied := grpcstatus.Error(codes.PermissionDenied, "not authorized")
+	upgraded := func() *mockTalosClient {
+		return &mockTalosClient{
+			nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion},
+			installImages: map[string]string{testNodeIP1: testFactoryInstaller},
+		}
+	}
+	kubeletDown := func(n *corev1.Node) { n.Status.Conditions[0].Status = corev1.ConditionUnknown }
+	staleReady := func(n *corev1.Node) { n.Status.NodeInfo.OSImage = "Talos (" + previousVersion + ")" }
 
 	tests := []struct {
 		name           string
 		deadlineOffset time.Duration
 		withJob        bool
 		withoutNode    bool
+		node           func(*corev1.Node)
 		talos          *mockTalosClient
 		wantFailed     string
 	}{
@@ -4992,6 +5065,47 @@ func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 			talos:          &mockTalosClient{checkReadyErr: permissionDenied},
 			wantFailed:     "not authorized",
 		},
+		{
+			name:           "kubelet down before the deadline keeps waiting",
+			deadlineOffset: 10 * time.Minute,
+			node:           kubeletDown,
+			talos:          upgraded(),
+		},
+		{
+			name:           "kubelet down past the deadline fails with the cause",
+			deadlineOffset: -time.Minute,
+			node:           kubeletDown,
+			talos:          upgraded(),
+			wantFailed:     "not Ready in Kubernetes",
+		},
+		{
+			name:           "Job still present: kubelet down before the deadline keeps waiting",
+			deadlineOffset: 10 * time.Minute,
+			withJob:        true,
+			node:           kubeletDown,
+			talos:          upgraded(),
+		},
+		{
+			name:           "Job still present: kubelet down past the deadline fails with the cause",
+			deadlineOffset: -time.Minute,
+			withJob:        true,
+			node:           kubeletDown,
+			talos:          upgraded(),
+			wantFailed:     "not Ready in Kubernetes",
+		},
+		{
+			name:           "Ready from before the reboot keeps waiting",
+			deadlineOffset: 10 * time.Minute,
+			node:           staleReady,
+			talos:          upgraded(),
+		},
+		{
+			name:           "Ready from before the reboot past the deadline fails with the cause",
+			deadlineOffset: -time.Minute,
+			node:           staleReady,
+			talos:          upgraded(),
+			wantFailed:     "still shows Talos " + previousVersion,
+		},
 	}
 
 	for _, tt := range tests {
@@ -5004,7 +5118,11 @@ func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 			)
 			objs := []client.Object{tu}
 			if !tt.withoutNode {
-				objs = append(objs, newNode(fakeNodeA, testNodeIP1))
+				node := newNode(fakeNodeA, testNodeIP1)
+				if tt.node != nil {
+					tt.node(node)
+				}
+				objs = append(objs, node)
 			}
 			if tt.withJob {
 				objs = append(objs, &batchv1.Job{
@@ -5064,6 +5182,224 @@ func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 	}
 }
 
+// A Job can be garbage collected before its outcome is recorded. The upgrading
+// label is then the only trace, and the node still has to become Ready.
+func TestTalosReconcile_UnrecordedNodeWaitsForKubelet(t *testing.T) {
+	for _, recovers := range []bool{true, false} {
+		t.Run(fmt.Sprintf("kubelet recovers=%t", recovers), func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName,
+				withFinalizer,
+				withPhase(tupprv1alpha1.JobPhaseUpgrading),
+			)
+			tu.Spec.Policy.WaitForVolumeDetach = true
+			node := newNode(fakeNodeA, testNodeIP1)
+			node.Labels = map[string]string{constants.NodeUpgradingLabel: upgradingLabelValue}
+			node.Spec.Unschedulable = true
+			node.Status.Conditions[0].Status = corev1.ConditionUnknown
+			tc := &mockTalosClient{
+				nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion},
+				installImages: map[string]string{testNodeIP1: testFactoryInstaller},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, node).WithStatusSubresource(tu).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+			getNode := func() *corev1.Node {
+				t.Helper()
+				got := &corev1.Node{}
+				if err := cl.Get(context.Background(), client.ObjectKey{Name: fakeNodeA}, got); err != nil {
+					t.Fatalf("get node: %v", err)
+				}
+				return got
+			}
+
+			reconcileTalos(t, r, testUpgradeName)
+			updated := getTalosUpgrade(t, cl, testUpgradeName)
+			if updated.Status.Phase != tupprv1alpha1.JobPhaseRebooting || len(updated.Status.CompletedNodes) != 0 {
+				t.Fatalf("expected Rebooting with no completed nodes, got %s and %v", updated.Status.Phase, updated.Status.CompletedNodes)
+			}
+			if !getNode().Spec.Unschedulable {
+				t.Fatal("expected the node to stay cordoned while it is not Ready")
+			}
+
+			if recovers {
+				ready := getNode()
+				ready.Status.Conditions[0].Status = corev1.ConditionTrue
+				if err := cl.Status().Update(context.Background(), ready); err != nil {
+					t.Fatalf("update node status: %v", err)
+				}
+			} else {
+				expireRebootDeadlines(t, cl)
+			}
+			reconcileTalos(t, r, testUpgradeName)
+
+			updated = getTalosUpgrade(t, cl, testUpgradeName)
+			got := getNode()
+			if completed := slices.Contains(updated.Status.CompletedNodes, fakeNodeA); completed != recovers {
+				t.Fatalf("expected completed=%t, got completedNodes %v", recovers, updated.Status.CompletedNodes)
+			}
+			if got.Spec.Unschedulable == recovers {
+				t.Fatalf("expected unschedulable=%t, got %t", !recovers, got.Spec.Unschedulable)
+			}
+			if !recovers && (len(updated.Status.FailedNodes) != 1 || updated.Status.Phase != tupprv1alpha1.JobPhaseFailed) {
+				t.Fatalf("expected Failed with one failed node, got %s and %v", updated.Status.Phase, updated.Status.FailedNodes)
+			}
+		})
+	}
+}
+
+// The upgrading label does not name its plan, so a node that another plan is
+// upgrading must be left alone even when it runs this plan's target version.
+func TestTalosReconcile_OverlappingPlanJobKeepsNode(t *testing.T) {
+	tests := []struct {
+		name         string
+		otherVersion string
+		wantPhase    tupprv1alpha1.JobPhase
+	}{
+		{name: "another node is pending", otherVersion: testV110Talos, wantPhase: tupprv1alpha1.JobPhaseDraining},
+		{name: "the run has nothing left to upgrade", otherVersion: fakeTalosVersion, wantPhase: tupprv1alpha1.JobPhaseCompleted},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName,
+				withFinalizer,
+				withPhase(tupprv1alpha1.JobPhaseUpgrading),
+			)
+			tu.Spec.Policy.WaitForVolumeDetach = true
+			shared := newNode(fakeNodeA, testNodeIP1)
+			shared.Labels = map[string]string{constants.NodeUpgradingLabel: upgradingLabelValue}
+			shared.Spec.Unschedulable = true
+			tc := &mockTalosClient{
+				nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion, testNodeIP2: tt.otherVersion},
+				installImages: map[string]string{testNodeIP2: testFactoryInstaller},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, shared, newNode(fakeNodeB, testNodeIP2), upgradeJob("other", fakeNodeA, false)).
+				WithStatusSubresource(tu).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+			reconcileTalos(t, r, testUpgradeName)
+
+			updated := getTalosUpgrade(t, cl, testUpgradeName)
+			if updated.Status.Phase != tt.wantPhase {
+				t.Fatalf("expected phase %s, got: %s (%s)", tt.wantPhase, updated.Status.Phase, updated.Status.Message)
+			}
+			if slices.Contains(updated.Status.CompletedNodes, fakeNodeA) || len(updated.Status.RebootingNodes) != 0 {
+				t.Fatalf("expected no outcome for node-a, got completed %v and rebooting %v", updated.Status.CompletedNodes, updated.Status.RebootingNodes)
+			}
+			if err := cl.Get(context.Background(), client.ObjectKeyFromObject(shared), shared); err != nil {
+				t.Fatalf("get node: %v", err)
+			}
+			if !shared.Spec.Unschedulable || !hasUpgradingLabel(t, cl, fakeNodeA) {
+				t.Fatal("expected node-a to stay cordoned and labeled")
+			}
+		})
+	}
+}
+
+// A failure in the batch must reach status before the wait for its peers, which
+// can outlast the failed Job, and must end the run however that wait ends.
+func TestTalosReconcile_BatchFailureRecordedWhilePeerReboots(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		peerJobGone  bool
+		peerRecovers bool
+	}{
+		{name: "peer recovers", peerRecovers: true},
+		{name: "peer never recovers"},
+		{name: "peer without a Job recovers", peerJobGone: true, peerRecovers: true},
+		{name: "peer without a Job never recovers", peerJobGone: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName,
+				withFinalizer,
+				withPhase(tupprv1alpha1.JobPhaseUpgrading),
+				withParallelism(2),
+				withHooks(nil, []tupprv1alpha1.HookSpec{cephNoutHook("unset-noout", "unset")}),
+			)
+			peer := newNode(fakeNodeB, testNodeIP2)
+			peer.Labels = map[string]string{constants.NodeUpgradingLabel: upgradingLabelValue}
+			peer.Status.Conditions[0].Status = corev1.ConditionUnknown
+			builder := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, newNode(fakeNodeA, testNodeIP1), peer).WithStatusSubresource(tu)
+			for _, name := range []string{fakeNodeA, fakeNodeB} {
+				if name == fakeNodeB && tt.peerJobGone {
+					continue
+				}
+				job := &batchv1.Job{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "job-" + name,
+						Namespace: testNamespace,
+						UID:       types.UID("uid-" + name),
+						Labels: map[string]string{
+							appLabelKey:         talosUpgradeAppName,
+							appInstanceLabelKey: testUpgradeName,
+							appPartOfLabelKey:   appPartOfTuppr,
+							targetNodeLabelKey:  name,
+						},
+					},
+					Spec:   batchv1.JobSpec{BackoffLimit: ptr.To(int32(2)), Template: corev1.PodTemplateSpec{}},
+					Status: failedJobStatus(2),
+				}
+				builder.WithObjects(job, &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:            "pod-" + name,
+						Namespace:       testNamespace,
+						OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(job, batchv1.SchemeGroupVersion.WithKind("Job"))},
+					},
+					Spec: corev1.PodSpec{NodeName: fakeNodeC},
+				})
+			}
+			tc := &mockTalosClient{
+				nodeVersions:  map[string]string{testNodeIP1: testV110Talos, testNodeIP2: fakeTalosVersion},
+				installImages: map[string]string{testNodeIP2: testFactoryInstaller},
+			}
+			cl := builder.Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+			reconcileTalos(t, r, testUpgradeName)
+			if failed := getTalosUpgrade(t, cl, testUpgradeName).Status.FailedNodes; len(failed) != 1 || failed[0].NodeName != fakeNodeA {
+				t.Fatalf("expected node-a in failedNodes after one pass, got: %v", failed)
+			}
+			reconcileTalos(t, r, testUpgradeName)
+
+			updated := getTalosUpgrade(t, cl, testUpgradeName)
+			if updated.Status.Phase != tupprv1alpha1.JobPhaseRebooting {
+				t.Fatalf("expected phase Rebooting, got: %s", updated.Status.Phase)
+			}
+			if len(updated.Status.RebootingNodes) != 1 || updated.Status.RebootingNodes[0].NodeName != fakeNodeB {
+				t.Fatalf("expected node-b in rebootingNodes, got: %v", updated.Status.RebootingNodes)
+			}
+
+			wantFailed := 1
+			if tt.peerRecovers {
+				if err := cl.Get(context.Background(), client.ObjectKeyFromObject(peer), peer); err != nil {
+					t.Fatalf("get node: %v", err)
+				}
+				peer.Status.Conditions[0].Status = corev1.ConditionTrue
+				if err := cl.Status().Update(context.Background(), peer); err != nil {
+					t.Fatalf("update node status: %v", err)
+				}
+			} else {
+				wantFailed = 2
+				expireRebootDeadlines(t, cl)
+			}
+			reconcileTalos(t, r, testUpgradeName)
+			reconcileTalos(t, r, testUpgradeName)
+
+			updated = getTalosUpgrade(t, cl, testUpgradeName)
+			if updated.Status.Phase != tupprv1alpha1.JobPhasePostHook || len(updated.Status.FailedNodes) != wantFailed {
+				t.Fatalf("expected PostHook with %d failed node(s), got %s and %v", wantFailed, updated.Status.Phase, updated.Status.FailedNodes)
+			}
+			if completed := slices.Contains(updated.Status.CompletedNodes, fakeNodeB); completed != tt.peerRecovers {
+				t.Fatalf("expected node-b completed=%t, got completedNodes %v", tt.peerRecovers, updated.Status.CompletedNodes)
+			}
+		})
+	}
+}
+
 func TestTalosReconcile_RebootingNodeAfterJobGC_CompletesWhenReady(t *testing.T) {
 	scheme := newTestScheme()
 	tu := newTalosUpgrade(testUpgradeName,
@@ -5072,6 +5408,7 @@ func TestTalosReconcile_RebootingNodeAfterJobGC_CompletesWhenReady(t *testing.T)
 		withRebootingNodes(time.Now().Add(10*time.Minute), fakeNodeA),
 	)
 	node := newNode(fakeNodeA, testNodeIP1)
+	node.Status.NodeInfo.OSImage = "Talos (" + fakeTalosVersion + ")"
 	// Node came back at the target version.
 	tc := &mockTalosClient{
 		nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion},

@@ -3,156 +3,162 @@
 lockfile_version = 4
 
 [[tools."aqua:dadav/helm-schema"]]
-version = "0.24.0"
+version = "0.25.0"
 backend = "aqua:dadav/helm-schema"
-specifiers = ["0.24.0"]
+specifiers = ["0.25.0"]
 
 [tools."aqua:dadav/helm-schema"."platforms.linux-arm64"]
-checksum = "sha256:c1e7221a2298eee31e409f9781a04a923a03ae6bb3e2c936b62b00881264224b"
-url = "https://github.com/dadav/helm-schema/releases/download/0.24.0/helm-schema_0.24.0_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/654252841"
+checksum = "sha256:1be8e73913c6b120387e145f4c6638627ec5706bb92f0d3b216f90fa3d677102"
+checksum_source = "mise-versions"
+url = "https://github.com/dadav/helm-schema/releases/download/0.25.0/helm-schema_0.25.0_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/886758229"
 
 [tools."aqua:dadav/helm-schema"."platforms.linux-x64"]
-checksum = "sha256:0a075160075216d820385aa3dfb738052fee6cea56802de1551d1bda60c26f36"
-url = "https://github.com/dadav/helm-schema/releases/download/0.24.0/helm-schema_0.24.0_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/654252883"
+checksum = "sha256:f7a60e52d049e3c5be59e294fe47f993870f691da98e7a0a5bd4f090a59724ab"
+checksum_source = "mise-versions"
+url = "https://github.com/dadav/helm-schema/releases/download/0.25.0/helm-schema_0.25.0_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/886758232"
 
 [tools."aqua:dadav/helm-schema"."platforms.macos-arm64"]
-checksum = "sha256:bfe5b19b2d65e2dda2d6805166683465d2acc08527ceb4d706bedddd87e654a4"
-url = "https://github.com/dadav/helm-schema/releases/download/0.24.0/helm-schema_0.24.0_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/654252875"
+checksum = "sha256:6313ef9d683184f314ba333798d07c5d97d3cb92f0efbab98de046b4e684df4f"
+checksum_source = "mise-versions"
+url = "https://github.com/dadav/helm-schema/releases/download/0.25.0/helm-schema_0.25.0_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/dadav/helm-schema/releases/assets/886758165"
 
 [[tools.cosign]]
-version = "3.1.6"
+version = "3.1.7"
 backend = "aqua:sigstore/cosign"
-specifiers = ["3.1.6"]
+specifiers = ["3.1.7"]
 
 [tools.cosign."platforms.linux-arm64"]
-checksum = "sha256:bbb2ebc765f483cf9fac42da8763dddc2b55b350ee12ea0c44a520a6d6d52334"
-url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-arm64"
-url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793285314"
+checksum = "sha256:c84ae4e7cf6e53144927a255cc74f160d737d916332d2e78eec681ec33b90977"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896919532"
 provenance = "cosign"
 
 [tools.cosign."platforms.linux-x64"]
-checksum = "sha256:318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6"
-url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
-url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793284664"
+checksum = "sha256:51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-linux-amd64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896918533"
 provenance = "cosign"
 
 [tools.cosign."platforms.macos-arm64"]
-checksum = "sha256:0ce6045c42e9f21427b3a8b70d54b130ca35cdd88a38358cc303fc6fec7366ba"
-url = "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-darwin-arm64"
-url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/793283593"
+checksum = "sha256:b631fe3891235e5359c0564b789b958862b36cb16ef476954caac7e57c150522"
+url = "https://github.com/sigstore/cosign/releases/download/v3.1.7/cosign-darwin-arm64"
+url_api = "https://api.github.com/repos/sigstore/cosign/releases/assets/896921367"
 provenance = "cosign"
 
 [[tools."github:oxc-project/oxc"]]
-version = "0.80.0"
+version = "0.84.0"
 backend = "github:oxc-project/oxc"
-specifiers = ["0.80.0"]
+specifiers = ["0.84.0"]
 
 [tools."github:oxc-project/oxc".options]
 matching_regex = "^oxfmt-"
 version_prefix = "oxfmt_v"
 
 [tools."github:oxc-project/oxc"."platforms.linux-arm64"]
-checksum = "sha256:5170d9c9072c1e2da6970524306aeccd107aa1d237f81cff5e2a6011844fb483"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.80.0/oxfmt-aarch64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/783612277"
+checksum = "sha256:b7d94cac8eaa08a7c2cb5ead923e468f04867355e1eb0fdf428cde39ab8d8143"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.84.0/oxfmt-aarch64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/917446922"
 provenance = "github-attestations"
 
 [tools."github:oxc-project/oxc"."platforms.linux-x64"]
-checksum = "sha256:e393d1d65cff7f051cc5eb21fca7e29691dd4e9fdbb9bde09f73cd50cd8ec22d"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.80.0/oxfmt-x86_64-unknown-linux-gnu.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/783612416"
+checksum = "sha256:7e80198fcf4a3f93989615cea0d0d3f06987dd71595a676f9c92330571e44ade"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.84.0/oxfmt-x86_64-unknown-linux-gnu.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/917447118"
 provenance = "github-attestations"
 
 [tools."github:oxc-project/oxc"."platforms.macos-arm64"]
-checksum = "sha256:32a03838f50d2417b55eae71226c940da9d7964b77e49648a51957795527b479"
-url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.80.0/oxfmt-aarch64-apple-darwin.tar.gz"
-url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/783612273"
+checksum = "sha256:d3d58f282033233f1cba71b52839098ce4ae27699fa62ab93e71c3f61538d01e"
+url = "https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.84.0/oxfmt-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/oxc-project/oxc/releases/assets/917446932"
 provenance = "github-attestations"
 
 [[tools.go]]
-version = "1.27.4"
+version = "1.27.5"
 backend = "core:go"
-specifiers = ["1.27.4"]
+specifiers = ["1.27.5"]
 
 [tools.go."platforms.linux-arm64"]
-checksum = "sha256:3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92"
-url = "https://dl.google.com/go/go1.27.4.linux-arm64.tar.gz"
+checksum = "sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+url = "https://dl.google.com/go/go1.27.5.linux-arm64.tar.gz"
 
 [tools.go."platforms.linux-x64"]
-checksum = "sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840"
-url = "https://dl.google.com/go/go1.27.4.linux-amd64.tar.gz"
+checksum = "sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+url = "https://dl.google.com/go/go1.27.5.linux-amd64.tar.gz"
 
 [tools.go."platforms.macos-arm64"]
-checksum = "sha256:91a44a2b8a716600ad94a4f143e156116620db8828086a6e3602291be9bd0bb4"
-url = "https://dl.google.com/go/go1.27.4.darwin-arm64.tar.gz"
+checksum = "sha256:fc3e42ad253316ca380b8c79650e5949a2070035240bcba14020400eef19d2b0"
+url = "https://dl.google.com/go/go1.27.5.darwin-arm64.tar.gz"
 
 [[tools."go:golang.org/x/vuln/cmd/govulncheck"]]
-version = "1.10.0"
+version = "1.11.0"
 backend = "go:golang.org/x/vuln/cmd/govulncheck"
-specifiers = ["v1.10.0"]
+specifiers = ["v1.11.0"]
 
 [[tools.golangci-lint]]
-version = "2.15.0"
+version = "2.16.0"
 backend = "aqua:golangci/golangci-lint"
-specifiers = ["2.15.0"]
+specifiers = ["2.16.0"]
 
 [tools.golangci-lint."platforms.linux-arm64"]
-checksum = "sha256:b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998"
-url = "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/647132775"
+checksum = "sha256:528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358713"
 provenance = "github-attestations"
 
 [tools.golangci-lint."platforms.linux-x64"]
-checksum = "sha256:9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea"
-url = "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-linux-amd64.tar.gz"
-url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/647132535"
+checksum = "sha256:9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-linux-amd64.tar.gz"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358433"
 provenance = "github-attestations"
 
 [tools.golangci-lint."platforms.macos-arm64"]
-checksum = "sha256:d1e409481a8ca846c4bc97e781eb5cb1bd5c23353a0b3977a1cbda1b1b6447d5"
-url = "https://github.com/golangci/golangci-lint/releases/download/v2.15.0/golangci-lint-2.15.0-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/647132534"
+checksum = "sha256:8f3104e0d219eab74e020263cc3b7a19f5b8868bbf4778ccce2eaaa86bfe5bcf"
+url = "https://github.com/golangci/golangci-lint/releases/download/v2.16.0/golangci-lint-2.16.0-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/golangci/golangci-lint/releases/assets/855358600"
 provenance = "github-attestations"
 
 [[tools.helm]]
-version = "4.3.2"
+version = "4.3.3"
 backend = "aqua:helm/helm"
-specifiers = ["4.3.2"]
+specifiers = ["4.3.3"]
 
 [tools.helm."platforms.linux-arm64"]
-checksum = "sha256:df31cb61680ef728f82c770e5280dd565617bee6b039d37e85c677288be4bbb0"
-url = "https://get.helm.sh/helm-v4.3.2-linux-arm64.tar.gz"
+checksum = "sha256:4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637"
+url = "https://get.helm.sh/helm-v4.3.3-linux-arm64.tar.gz"
 
 [tools.helm."platforms.linux-x64"]
-checksum = "sha256:d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983"
-url = "https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz"
+checksum = "sha256:6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656"
+url = "https://get.helm.sh/helm-v4.3.3-linux-amd64.tar.gz"
 
 [tools.helm."platforms.macos-arm64"]
-checksum = "sha256:6f3421de3a8cc2ac578c8cfb33b8edde290dde2871bc1bab12e24f2e5caeaa90"
-url = "https://get.helm.sh/helm-v4.3.2-darwin-arm64.tar.gz"
+checksum = "sha256:f9159afca8952e25e7fd4f9b74b07cb402b11a6c38c5366f930cfd2ef27f5462"
+url = "https://get.helm.sh/helm-v4.3.3-darwin-arm64.tar.gz"
 
 [[tools.helm-docs]]
-version = "1.14.2"
+version = "1.16.1"
 backend = "aqua:norwoodj/helm-docs"
-specifiers = ["1.14.2"]
+specifiers = ["1.16.1"]
 
 [tools.helm-docs."platforms.linux-arm64"]
-checksum = "sha256:c3787212332386dcd122debef7848feb165aa701467ae3e3442df7638f3ac4e4"
-url = "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/178327216"
+checksum = "sha256:22775fcd3853585d6c7b34fd081212f97092f530e0f0f2a41b1b73492cae92a7"
+checksum_source = "mise-versions"
+url = "https://github.com/norwoodj/helm-docs/releases/download/v1.16.1/helm-docs_1.16.1_Linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/894365386"
 
 [tools.helm-docs."platforms.linux-x64"]
-checksum = "sha256:a8cf72ada34fad93285ba2a452b38bdc5bd52cc9a571236244ec31022928d6cc"
-url = "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Linux_x86_64.tar.gz"
-url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/178327210"
+checksum = "sha256:cb5c16ef31b591c4cfe9c11ff164ec4df9edb9f62c479bfac32749a6af496f8a"
+checksum_source = "mise-versions"
+url = "https://github.com/norwoodj/helm-docs/releases/download/v1.16.1/helm-docs_1.16.1_Linux_x86_64.tar.gz"
+url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/894365395"
 
 [tools.helm-docs."platforms.macos-arm64"]
-checksum = "sha256:2d8399db5b33d240d5f8985241bcf5483563150b968e3229823822979f3e4b8b"
-url = "https://github.com/norwoodj/helm-docs/releases/download/v1.14.2/helm-docs_1.14.2_Darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/178327215"
+checksum = "sha256:73e4d69902c5386382d3375bd9251dc1fa84d3629e0654054bf63857b69cf982"
+checksum_source = "mise-versions"
+url = "https://github.com/norwoodj/helm-docs/releases/download/v1.16.1/helm-docs_1.16.1_Darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/norwoodj/helm-docs/releases/assets/894365293"
 
 [[tools.jq]]
 version = "1.8.2"
@@ -218,83 +224,83 @@ url = "https://github.com/kubernetes-sigs/controller-tools/releases/download/v0.
 url_api = "https://api.github.com/repos/kubernetes-sigs/controller-tools/releases/assets/644519132"
 
 [[tools.kubectl]]
-version = "1.37.3"
+version = "1.38.0"
 backend = "aqua:kubernetes/kubernetes/kubectl"
-specifiers = ["1.37.3"]
+specifiers = ["1.38.0"]
 
 [tools.kubectl."platforms.linux-arm64"]
-checksum = "sha256:da160b41491cc5c5e575d78bb665810fb900f70fad666d834094b24ec56d304f"
-url = "https://dl.k8s.io/v1.37.3/bin/linux/arm64/kubectl"
+checksum = "sha256:221b7e17e75568a6b65f8c73e8c2db5392784c0083328b83e9c80e603817eee0"
+url = "https://dl.k8s.io/v1.38.0/bin/linux/arm64/kubectl"
 
 [tools.kubectl."platforms.linux-x64"]
-checksum = "sha256:9a1b55af2795b25dd288dbef62387db9b5530087ab918d28c6ad067f2e3cb07c"
-url = "https://dl.k8s.io/v1.37.3/bin/linux/amd64/kubectl"
+checksum = "sha256:1926169e7cc6b4db41157ea544fb523ef2bf610602d2685839e5628fea9c6cdd"
+url = "https://dl.k8s.io/v1.38.0/bin/linux/amd64/kubectl"
 
 [tools.kubectl."platforms.macos-arm64"]
-checksum = "sha256:7ac1234e7731e902e5ab2153e2ed29bbe7abddd7b0be5ffd94afb7df47da8f27"
-url = "https://dl.k8s.io/v1.37.3/bin/darwin/arm64/kubectl"
+checksum = "sha256:6a684d35df8804a63611144380b918cbcc0874a316f0c41917fbb1c167b2b978"
+url = "https://dl.k8s.io/v1.38.0/bin/darwin/arm64/kubectl"
 
 [[tools.lefthook]]
-version = "2.2.4"
+version = "2.3.3"
 backend = "aqua:evilmartians/lefthook"
-specifiers = ["2.2.4"]
+specifiers = ["2.3.3"]
 
 [tools.lefthook."platforms.linux-arm64"]
-checksum = "sha256:c3526916773c64e7a20a79aefd862b54eb3ec638762d2e32e054e576e9bfb08b"
-url = "https://github.com/evilmartians/lefthook/releases/download/v2.2.4/lefthook_2.2.4_Linux_aarch64.gz"
-url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/795193026"
+checksum = "sha256:fe05b520e4f56b548d11c628d3b6d10728d2f685e9f14456ee0d0e5e2de2b967"
+url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.3/lefthook_2.3.3_Linux_aarch64.gz"
+url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/878352004"
 provenance = "github-attestations"
 
 [tools.lefthook."platforms.linux-x64"]
-checksum = "sha256:d2ab071d60703a3d3fdc3ea4ac4172cc151a97a3623b83f1003ce1a8eb68e2b3"
-url = "https://github.com/evilmartians/lefthook/releases/download/v2.2.4/lefthook_2.2.4_Linux_x86_64.gz"
-url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/795192860"
+checksum = "sha256:bea48e8c288466c8cd8a4dfbda120ccbab011c69d1b567f799f9f439f1df62f8"
+url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.3/lefthook_2.3.3_Linux_x86_64.gz"
+url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/878351916"
 provenance = "github-attestations"
 
 [tools.lefthook."platforms.macos-arm64"]
-checksum = "sha256:d021736a6f73d308f65284f64b162675c8c579ee88baa8fd278c51c73edf7c40"
-url = "https://github.com/evilmartians/lefthook/releases/download/v2.2.4/lefthook_2.2.4_MacOS_arm64.gz"
-url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/795192785"
+checksum = "sha256:7263bd64b50c92107b132bce734b365318ac87cdfa6d020b471795fd99c0bbfd"
+url = "https://github.com/evilmartians/lefthook/releases/download/v2.3.3/lefthook_2.3.3_MacOS_arm64.gz"
+url_api = "https://api.github.com/repos/evilmartians/lefthook/releases/assets/878351725"
 provenance = "github-attestations"
 
 [[tools.node]]
-version = "26.13.1"
+version = "26.15.1"
 backend = "core:node"
-specifiers = ["26.13.1"]
+specifiers = ["26.15.1"]
 
 [tools.node."platforms.linux-arm64"]
-checksum = "sha256:80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d"
-url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-arm64.tar.gz"
+checksum = "sha256:445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5"
+url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.gz"
 
 [tools.node."platforms.linux-x64"]
-checksum = "sha256:518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778"
-url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.gz"
+checksum = "sha256:1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd"
+url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-x64.tar.gz"
 
 [tools.node."platforms.macos-arm64"]
-checksum = "sha256:aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735"
-url = "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.gz"
+checksum = "sha256:61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515"
+url = "https://nodejs.org/dist/v26.15.1/node-v26.15.1-darwin-arm64.tar.gz"
 
 [[tools.pnpm]]
-version = "12.23.0"
+version = "12.30.1"
 backend = "aqua:pnpm/pnpm"
-specifiers = ["12.23.0"]
+specifiers = ["12.30.1"]
 
 [tools.pnpm."platforms.linux-arm64"]
-checksum = "sha256:dd03f7616625ff8f13d952f641f0864a2300d73d0a751a682737615bd9f9a7a2"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-linux-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/779077152"
+checksum = "sha256:678a1e17b3c7e2c47222b6b0c64e461bac9aa5a392c093fe86842591a9c48322"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790867"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.linux-x64"]
-checksum = "sha256:b515e29f2ac1adc0fbe63173414a6682827baff24f17e7ad3476821bdef236ac"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-linux-x64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/779077165"
+checksum = "sha256:49bb526fbc273538be733746d044ac016f20b12c74bf57dd35f5296c433ca2c2"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-linux-x64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790856"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.macos-arm64"]
-checksum = "sha256:52bb314bf0d48928fc15126ccce42aa199275e29018bef112a04ae8acdcaaf14"
-url = "https://github.com/pnpm/pnpm/releases/download/v12.23.0/pnpm-darwin-arm64.tar.gz"
-url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/779077158"
+checksum = "sha256:b122680cd2a0c6278567d03318348d4bc7236f59d51b4e875ee433386a6df747"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.30.1/pnpm-darwin-arm64.tar.gz"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/894790862"
 provenance = "github-attestations"
 
 [[tools.setup-envtest]]
@@ -321,24 +327,27 @@ url = "https://github.com/kubernetes-sigs/controller-runtime/releases/download/v
 url_api = "https://api.github.com/repos/kubernetes-sigs/controller-runtime/releases/assets/754207112"
 
 [[tools.shellcheck]]
-version = "0.11.0"
+version = "0.12.0"
 backend = "aqua:koalaman/shellcheck"
-specifiers = ["0.11.0"]
+specifiers = ["0.12.0"]
 
 [tools.shellcheck."platforms.linux-arm64"]
-checksum = "sha256:12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588"
-url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.aarch64.tar.xz"
-url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056934"
+checksum = "sha256:ce1d8583a588c1065afc6808ee2d80746d463228323281e625300b3c5df35491"
+checksum_source = "mise-versions"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.aarch64.tar.xz"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569078"
 
 [tools.shellcheck."platforms.linux-x64"]
-checksum = "sha256:8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
-url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz"
-url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056942"
+checksum = "sha256:28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754"
+checksum_source = "mise-versions"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569156"
 
 [tools.shellcheck."platforms.macos-arm64"]
-checksum = "sha256:56affdd8de5527894dca6dc3d7e0a99a873b0f004d7aabc30ae407d3f48b0a79"
-url = "https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz"
-url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/279056932"
+checksum = "sha256:4ea9ce683eb2a3350fb87940161b0c2c15e5d98dff3f410860401c9c9664c11a"
+checksum_source = "mise-versions"
+url = "https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.darwin.aarch64.tar.xz"
+url_api = "https://api.github.com/repos/koalaman/shellcheck/releases/assets/825569010"
 
 [[tools.stern]]
 version = "1.35.0"
@@ -361,49 +370,49 @@ url = "https://github.com/stern/stern/releases/download/v1.35.0/stern_1.35.0_dar
 url_api = "https://api.github.com/repos/stern/stern/releases/assets/666034869"
 
 [[tools.talosctl]]
-version = "1.14.7"
+version = "1.15.0"
 backend = "aqua:siderolabs/talos"
-specifiers = ["1.14.7"]
+specifiers = ["1.15.0"]
 
 [tools.talosctl."platforms.linux-arm64"]
-checksum = "sha256:b5537c9e59ab60c763bee9ab476bf936ecd400799ff670e1f1e8e19182f8233a"
-url = "https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-arm64"
-url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/786944091"
+checksum = "sha256:039f7b831dabb96a7811d9e7330a974e9cbf16d6e6f81406a54b1a47ec146399"
+url = "https://github.com/siderolabs/talos/releases/download/v1.15.0/talosctl-linux-arm64"
+url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/927952077"
 provenance = "cosign"
 
 [tools.talosctl."platforms.linux-x64"]
-checksum = "sha256:823deb86e20d79f08d000b266e63e4bffc772ee80364ce405bad5659bcacfb18"
-url = "https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-linux-amd64"
-url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/786944065"
+checksum = "sha256:609de34d0484df86edd70c75b6718e5de7260f11ca7b55cd68bc629d8fccd8da"
+url = "https://github.com/siderolabs/talos/releases/download/v1.15.0/talosctl-linux-amd64"
+url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/927952055"
 provenance = "cosign"
 
 [tools.talosctl."platforms.macos-arm64"]
-checksum = "sha256:7eb6696ead7f6b1a2451fc50f022f4634cdaf7298af963e13c290c5583e185b9"
-url = "https://github.com/siderolabs/talos/releases/download/v1.14.7/talosctl-darwin-arm64"
-url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/786944124"
+checksum = "sha256:09128abdc02211ad46ff4061fddb35e677f899b01cb4d27eb88029a0a9fe88e6"
+url = "https://github.com/siderolabs/talos/releases/download/v1.15.0/talosctl-darwin-arm64"
+url_api = "https://api.github.com/repos/siderolabs/talos/releases/assets/927952098"
 provenance = "cosign"
 
 [[tools.yq]]
-version = "4.54.3"
+version = "4.55.1"
 backend = "aqua:mikefarah/yq"
-specifiers = ["4.54.3"]
+specifiers = ["4.55.1"]
 
 [tools.yq."platforms.linux-arm64"]
-checksum = "sha256:89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67"
-url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_arm64"
-url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219924"
+checksum = "sha256:69d0349df0e6b6bcedc7261d4672c09169505fbbbce277e4a20dcec8ee7580e9"
+url = "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_arm64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/872912767"
 provenance = "cosign"
 
 [tools.yq."platforms.linux-x64"]
-checksum = "sha256:129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973"
-url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64"
-url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219936"
+checksum = "sha256:6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9"
+url = "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_linux_amd64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/872912761"
 provenance = "cosign"
 
 [tools.yq."platforms.macos-arm64"]
-checksum = "sha256:a2aebb93b5bdcb61bb76f630e42a0ef6a3ee10842a6516cd7b9e4080786ec593"
-url = "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_darwin_arm64"
-url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/726219940"
+checksum = "sha256:62907c8dd0e5b1679716271c7f9b1e21f09678f0a2d3b02cbad27d86b3189c13"
+url = "https://github.com/mikefarah/yq/releases/download/v4.55.1/yq_darwin_arm64"
+url_api = "https://api.github.com/repos/mikefarah/yq/releases/assets/872912765"
 provenance = "cosign"
 
 [[tools.zizmor]]

@@ -26,8 +26,8 @@ worker nodes concurrently.
 
 Plans take turns between batches, not between runs. A running plan shows
 `Pending` for a moment between batches and while it retries an error, so
-another plan can start in that gap. Two waiting plans can also start at the same
-moment. Worker nodes of different plans can therefore upgrade at the same time.
+another plan can start in that gap. Worker nodes of different plans can
+therefore upgrade at the same time.
 Control-plane nodes have a guard that does not depend on phases: tuppr never
 starts a control-plane upgrade while another control-plane node's upgrade is in
 flight, from any plan (see

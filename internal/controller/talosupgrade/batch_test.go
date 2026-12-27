@@ -276,9 +276,9 @@ func hasUpgradingLabel(t *testing.T, cl client.Client, name string) bool {
 }
 
 // A node this run upgraded while the controller was down keeps its upgrading
-// label once its Job expires. The run's next control-plane node must not wait
-// on it forever, and the label must stay: it makes the run's completion wait
-// for cluster health.
+// label once its Job expires. The run must record it as completed, which also
+// makes the run's completion wait for cluster health, and move on to its next
+// control-plane node.
 func TestTalosReconcile_OwnLeftoverUpgradingLabelDoesNotHoldBatch(t *testing.T) {
 	scheme := newTestScheme()
 	tu := newTalosUpgrade(testUpgradeName,
@@ -306,8 +306,11 @@ func TestTalosReconcile_OwnLeftoverUpgradingLabelDoesNotHoldBatch(t *testing.T) 
 	if len(jobList.Items) != 1 || jobList.Items[0].Labels[targetNodeLabelKey] != fakeNodeB {
 		t.Fatalf("expected one job for %s, got %d job(s)", fakeNodeB, len(jobList.Items))
 	}
-	if !hasUpgradingLabel(t, cl, fakeNodeA) {
-		t.Fatalf("expected the leftover upgrading label kept on %s until the run records it", fakeNodeA)
+	if completed := getTalosUpgrade(t, cl, testUpgradeName).Status.CompletedNodes; !slices.Contains(completed, fakeNodeA) {
+		t.Fatalf("expected %s recorded as completed, got %v", fakeNodeA, completed)
+	}
+	if hasUpgradingLabel(t, cl, fakeNodeA) {
+		t.Fatalf("expected the leftover upgrading label removed from %s once recorded", fakeNodeA)
 	}
 }
 

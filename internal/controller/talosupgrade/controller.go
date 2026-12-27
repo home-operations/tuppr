@@ -67,6 +67,10 @@ const (
 	statusPrePullFailure           = "prePullFailure"
 	statusCompletionCycles         = "completionCycles"
 	statusHealthChecksFailingSince = "healthChecksFailingSince"
+
+	// Shared by claimTurn and waitForHealthChecks so checks that pass do not
+	// write status a second time; each status write triggers a reconcile.
+	healthChecksRunningMessage = "Running health checks"
 )
 
 // TalosClient defines the interface for Talos operations

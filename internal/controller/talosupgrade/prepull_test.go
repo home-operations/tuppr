@@ -11,6 +11,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	batchv1 "k8s.io/api/batch/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -406,5 +407,93 @@ func TestTalosReconcile_PrePull_ResetOnGenerationChange(t *testing.T) {
 	updated := getTalosUpgrade(t, cl, testUpgradeName)
 	if len(updated.Status.PrePulledNodes) != 0 {
 		t.Fatalf("expected status.prePulledNodes reset when the spec changes, got: %v", updated.Status.PrePulledNodes)
+	}
+}
+
+// kubernetesUpgradeStartsDuringPull moves a KubernetesUpgrade to Upgrading
+// while the pre-pull runs, after the TalosUpgrade passed its first
+// coordination check.
+type kubernetesUpgradeStartsDuringPull struct {
+	*mockTalosClient
+	t    *testing.T
+	cl   client.Client
+	name string
+}
+
+func (m *kubernetesUpgradeStartsDuringPull) PullImage(ctx context.Context, nodeIP, imageRef string) error {
+	ku := &tupprv1alpha1.KubernetesUpgrade{}
+	if err := m.cl.Get(ctx, client.ObjectKey{Name: m.name}, ku); err != nil {
+		m.t.Fatalf("failed to get KubernetesUpgrade: %v", err)
+	}
+	ku.Status.Phase = tupprv1alpha1.JobPhaseUpgrading
+	if err := m.cl.Status().Update(ctx, ku); err != nil {
+		m.t.Fatalf("failed to start KubernetesUpgrade: %v", err)
+	}
+	return m.mockTalosClient.PullImage(ctx, nodeIP, imageRef)
+}
+
+func TestTalosReconcile_PrePull_WaitsForKubernetesUpgradeStartedDuringPull(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName, withFinalizer, withPhase(tupprv1alpha1.JobPhasePending))
+	ku := &tupprv1alpha1.KubernetesUpgrade{
+		ObjectMeta: metav1.ObjectMeta{Name: "kubernetes", Generation: 1},
+		Status: tupprv1alpha1.KubernetesUpgradeStatus{
+			Phase:              tupprv1alpha1.JobPhasePending,
+			ObservedGeneration: 1,
+		},
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu, ku, newNode(fakeNodeA, testNodeIP1)).WithStatusSubresource(tu, ku).Build()
+	tc := &kubernetesUpgradeStartsDuringPull{mockTalosClient: newPrePullMockClient(), t: t, cl: cl, name: ku.Name}
+	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+	result := reconcileTalos(t, r, testUpgradeName)
+
+	if len(tc.pullCalls) != 1 {
+		t.Fatalf("expected the pre-pull to run, got pull calls: %v", tc.pullCalls)
+	}
+	if jobs := listJobs(t, cl); len(jobs) != 0 {
+		t.Fatalf("expected no upgrade job while the KubernetesUpgrade runs, got: %d", len(jobs))
+	}
+	if result.RequeueAfter != 2*time.Minute {
+		t.Fatalf("expected a 2m requeue while waiting, got: %v", result.RequeueAfter)
+	}
+	updated := getTalosUpgrade(t, cl, testUpgradeName)
+	if updated.Status.Phase != tupprv1alpha1.JobPhasePending {
+		t.Fatalf("expected phase Pending, got: %s", updated.Status.Phase)
+	}
+	if !strings.Contains(updated.Status.Message, "Waiting for KubernetesUpgrade") {
+		t.Fatalf("expected a wait message for the KubernetesUpgrade, got: %q", updated.Status.Message)
+	}
+}
+
+func TestTalosReconcile_PrePull_ClusterHealthWaitDoesNotTakeTheTurn(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName, withFinalizer, withPhase(tupprv1alpha1.JobPhasePending))
+	ku := &tupprv1alpha1.KubernetesUpgrade{
+		ObjectMeta: metav1.ObjectMeta{Name: "kubernetes", Generation: 1},
+		Status: tupprv1alpha1.KubernetesUpgradeStatus{
+			Phase:              tupprv1alpha1.JobPhasePending,
+			ObservedGeneration: 1,
+		},
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu, ku, newNode(fakeNodeA, testNodeIP1)).WithStatusSubresource(tu, ku).Build()
+	tc := &kubernetesUpgradeStartsDuringPull{mockTalosClient: newPrePullMockClient(), t: t, cl: cl, name: ku.Name}
+	tc.machineReadyErrs = map[string]error{testNodeIP1: errors.New("machine not ready")}
+	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+	reconcileTalos(t, r, testUpgradeName)
+
+	updated := getTalosUpgrade(t, cl, testUpgradeName)
+	if updated.Status.Phase != tupprv1alpha1.JobPhasePending {
+		t.Fatalf("expected phase Pending while the KubernetesUpgrade runs, got: %s (%s)", updated.Status.Phase, updated.Status.Message)
+	}
+
+	tc.machineReadyErrs = nil
+	reconcileTalos(t, r, testUpgradeName)
+
+	if jobs := listJobs(t, cl); len(jobs) != 0 {
+		t.Fatalf("expected no upgrade job after the cluster recovers, got: %d", len(jobs))
 	}
 }

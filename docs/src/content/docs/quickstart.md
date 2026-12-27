@@ -29,7 +29,7 @@ metadata:
 spec:
   talos:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/talos
-    version: v1.14.7
+    version: v1.15.0
 ```
 
 tuppr health-checks the cluster, then upgrades each node in turn: drain →
@@ -64,7 +64,7 @@ metadata:
 spec:
   kubernetes:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
-    version: v1.37.3
+    version: v1.38.0
 ```
 
 ```bash

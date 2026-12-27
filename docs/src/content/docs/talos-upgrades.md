@@ -17,7 +17,7 @@ metadata:
 spec:
   talos:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/talos
-    version: v1.14.7
+    version: v1.15.0
 ```
 
 Everything below is optional and layers onto that. The full set of fields and
@@ -320,20 +320,28 @@ spec:
   hooks:
     pre:
       - name: ceph-set-noout
-        image: ghcr.io/rook/rook:v1.18.7
-        command: ["sh", "-c"]
-        args: ["ceph osd set noout"]
-        envFrom:
-          - secretRef:
-              name: rook-ceph-mon
+        image: registry.k8s.io/kubectl:v1.38.0
+        args:
+          ["-n", "rook-ceph", "exec", "deploy/rook-ceph-tools", "--", "ceph", "osd", "set", "noout"]
+        serviceAccountName: tuppr-ceph-hooks
+        backoffLimit: 4 # the toolbox pod may be restarting
     post:
       - name: ceph-unset-noout
-        image: ghcr.io/rook/rook:v1.18.7
-        command: ["sh", "-c"]
-        args: ["ceph osd unset noout"]
-        envFrom:
-          - secretRef:
-              name: rook-ceph-mon
+        image: registry.k8s.io/kubectl:v1.38.0
+        args:
+          [
+            "-n",
+            "rook-ceph",
+            "exec",
+            "deploy/rook-ceph-tools",
+            "--",
+            "ceph",
+            "osd",
+            "unset",
+            "noout",
+          ]
+        serviceAccountName: tuppr-ceph-hooks
+        backoffLimit: 4 # the toolbox pod may be restarting
   healthChecks:
     # noout puts Ceph in HEALTH_WARN, so this check only gates the initial run
     - apiVersion: ceph.rook.io/v1
@@ -343,6 +351,54 @@ spec:
       expr: status.ceph.health in ["HEALTH_OK"]
       skipAfterPreHooks: true
 ```
+
+The example runs `ceph` inside the
+[Rook toolbox](https://rook.io/docs/rook/latest-release/Troubleshooting/ceph-toolbox/),
+so the Ceph credentials stay in the `rook-ceph` namespace. It needs the toolbox
+Deployment (`toolbox.enabled: true` in the `rook-ceph-cluster` chart) and a
+service account that can exec into it:
+
+```yaml
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: tuppr-ceph-hooks
+  namespace: system-upgrade # the namespace tuppr is installed into
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: tuppr-ceph-hooks
+  namespace: rook-ceph
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["rook-ceph-tools"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: tuppr-ceph-hooks
+  namespace: rook-ceph
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: tuppr-ceph-hooks
+subjects:
+  - kind: ServiceAccount
+    name: tuppr-ceph-hooks
+    namespace: system-upgrade
+```
+
+This role can exec into every pod in `rook-ceph`, so do not use the service
+account for anything else.
 
 - **Pre-hooks** run sequentially after the initial health check, before any node
   is touched. A failed pre-hook skips the upgrade and marks the run `Failed`
@@ -382,6 +438,7 @@ spec:
 ```
 
 - Upgrades stay `Pending` outside every window.
+- The webhook rejects a schedule that never fires, such as `0 0 30 2 *`.
 - Multiple windows are a union (any open window allows a start).
 - A `TalosUpgrade` re-checks the window between nodes.
 - No windows configured → upgrades start immediately.
@@ -442,9 +499,9 @@ within its TTL":
   a failed creation is retried on the following reconciles, up to
   `maxDuration`.
 - Run parked (`MaintenanceWindow`, or a `Pending` wait such as coordination or
-  an unreachable node) → lapses; re-established when the run resumes. A
-  cluster parked overnight should alert. The brief `Pending` between two
-  batches is not a park.
+  an unreachable node) → lapses; re-established when the run resumes, before
+  the next node drains. A cluster parked overnight should alert. The
+  brief `Pending` between two batches is not a park.
 - Suspending the CR (the `suspend` annotation) expires the silence immediately.
 
 Two details worth knowing:
@@ -495,6 +552,27 @@ kubectl annotate node hcloud-01 \
   tuppr.home-operations.com/schematic="314b18a3f89d..."
 ```
 
+The `factory-url` and `schematic` annotations take effect only when the node's
+Talos version changes too. On their own they never start an upgrade.
+
+### Changing a node's schematic
+
+tuppr compares Talos versions only, so a new system extension or kernel argument
+does not start an upgrade. Roll it out with the tool that manages your machine
+config:
+
+1. Put the new schematic in the node's install image and apply the machine
+   config.
+2. Upgrade the node to that image, for example with
+   `talosctl upgrade --image <install-image>` or
+   [`topf upgrade`](https://postfinance.github.io/topf/latest/commands/upgrade/).
+   If a run is active, [suspend it](/operations/#suspend-and-resume) first.
+
+The next version upgrade keeps the new schematic. If you do only one of the two
+steps, the install image and the running node can name different schematics. The
+next run then stays `Pending` with an error and upgrades no further nodes. It
+continues on its own once the two match.
+
 ### How the upgrade image is resolved
 
 tuppr derives the image from each node's runtime state and
@@ -509,8 +587,9 @@ tuppr derives the image from each node's runtime state and
    up to v1.13; from v1.14, which Talos stopped publishing that image for, it
    moves to the Image Factory installer for the node's platform with the default
    (empty) schematic.
-3. **Safety net** → refuses with a clear error (pointing at `factory-url`) when
-   the runtime schematic isn't in the install-image path, or when reinstalling
+3. **Safety net** → refuses with a clear error when the runtime schematic isn't
+   in the install-image path (see
+   [Changing a node's schematic](#changing-a-nodes-schematic)), or when reinstalling
    the canonical generic installer would silently wipe installed system
    extensions.
 

@@ -71,7 +71,7 @@ metadata:
 spec:
   talos:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/talos
-    version: v1.14.7
+    version: v1.15.0
 ```
 
 Upgrade Kubernetes (one resource per cluster; edit the version to upgrade
@@ -85,7 +85,7 @@ metadata:
 spec:
   kubernetes:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
-    version: v1.37.3
+    version: v1.38.0
 ```
 
 Then `kubectl get talosupgrade -w`. Health checks, parallel batches, hooks,

@@ -2,6 +2,7 @@ package talosupgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -150,6 +151,10 @@ func (r *Reconciler) processUpgrade(ctx context.Context, talosUpgrade *tupprv1al
 		return r.handleBatchJobStatus(ctx, talosUpgrade, activeJobs, activeNodes)
 	}
 
+	if err := r.trackUnrecordedNodes(ctx, talosUpgrade); err != nil {
+		return r.reportReconcileError(ctx, talosUpgrade, upgradeaudit.ReasonFindNextNodes, "track nodes without a recorded outcome", time.Minute, err), nil
+	}
+
 	// The upgrade Job may have been garbage collected while a node was still
 	// rebooting; resume the reboot wait from status before anything else.
 	if result, done := r.processRebootingNodes(ctx, talosUpgrade); done {
@@ -249,7 +254,7 @@ func (r *Reconciler) waitForHealthChecks(ctx context.Context, talosUpgrade *tupp
 	if len(checks) > 0 {
 		r.MetricsReporter.RecordHealthCheckDuration(metrics.UpgradeTypeTalos, talosUpgrade.Name, waited.Seconds())
 	}
-	if err := r.setPhaseWithUpdates(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", nil, "Running health checks", extra); err != nil {
+	if err := r.setPhaseWithUpdates(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", nil, healthChecksRunningMessage, extra); err != nil {
 		logger.Error(err, "Failed to update phase for health check")
 	} else {
 		talosUpgrade.Status.HealthChecksFailingSince = nil
@@ -293,6 +298,37 @@ func (r *Reconciler) checkCoordination(ctx context.Context, talosUpgrade *tupprv
 	}
 	if blocked {
 		logger.V(1).Info("Waiting for another upgrade to complete", "reason", message)
+		if err := r.setPendingWithReason(ctx, talosUpgrade, upgradeaudit.ReasonWaitingForOtherUpgrade, message); err != nil {
+			logger.Error(err, "Failed to update phase for coordination wait")
+		}
+		return ctrl.Result{RequeueAfter: time.Minute * 2}, true
+	}
+	return ctrl.Result{}, false
+}
+
+// claimTurn takes the upgrade turn through coordination.Claim, which moves a
+// run that is not active yet into HealthChecking, the phase that makes other
+// upgrades wait. checkCoordination alone cannot hold the turn: it reads the
+// cache at the top of the pass, and the pre-pull can take minutes before the
+// batch starts. Returns done=true when the caller should return the result.
+func (r *Reconciler) claimTurn(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) (ctrl.Result, bool) {
+	logger := log.FromContext(ctx)
+
+	reader := r.APIReader
+	if reader == nil {
+		reader = r.Client
+	}
+	blocked, message, err := coordination.Claim(ctx, reader, talosUpgrade.Name, coordination.UpgradeTypeTalos, talosUpgrade.Status.Phase, func() error {
+		return r.setPhase(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, healthChecksRunningMessage)
+	})
+	switch {
+	case errors.Is(err, coordination.ErrStalePhase):
+		logger.V(1).Info("Cached phase is stale, retrying", "cachedPhase", talosUpgrade.Status.Phase)
+		return ctrl.Result{RequeueAfter: time.Second}, true
+	case err != nil:
+		return r.reportReconcileError(ctx, talosUpgrade, upgradeaudit.ReasonCheckCoordination, "claim the upgrade turn", time.Minute, err), true
+	case blocked:
+		logger.Info("Another upgrade started first, waiting", "reason", message)
 		if err := r.setPendingWithReason(ctx, talosUpgrade, upgradeaudit.ReasonWaitingForOtherUpgrade, message); err != nil {
 			logger.Error(err, "Failed to update phase for coordination wait")
 		}
@@ -381,6 +417,12 @@ func (r *Reconciler) processNextBatch(ctx context.Context, talosUpgrade *tupprv1
 		return result, nil
 	}
 
+	// Before the cluster health gate: a failing gate parks the run in
+	// HealthChecking, which later passes read as a turn already held.
+	if result, done := r.claimTurn(ctx, talosUpgrade); done {
+		return result, nil
+	}
+
 	if result, done := r.waitForClusterHealth(ctx, talosUpgrade); done {
 		return result, nil
 	}
@@ -406,6 +448,8 @@ func (r *Reconciler) processNextBatch(ctx context.Context, talosUpgrade *tupprv1
 		}
 		var drainedNodes []string
 		for _, ni := range batch {
+			// Per node: the drains of a large batch can together outlast one lease.
+			r.holdAlertSilences(ctx, talosUpgrade)
 			logger.Info("Draining node before upgrade", "node", ni.nodeName)
 			if err := r.drainNode(ctx, ni.nodeName, talosUpgrade.Spec.Drain); err != nil {
 				logger.Error(err, "Failed to drain node, rolling back already-drained nodes in batch", "node", ni.nodeName)
@@ -426,6 +470,9 @@ func (r *Reconciler) processNextBatch(ctx context.Context, talosUpgrade *tupprv1
 			logger.V(1).Info("Node drained successfully", "node", ni.nodeName)
 		}
 	}
+
+	// talosctl drains the node in the Job when tuppr did not.
+	r.holdAlertSilences(ctx, talosUpgrade)
 
 	// Create jobs for all nodes in batch
 	for _, ni := range batch {
@@ -484,10 +531,8 @@ func (r *Reconciler) nextBatch(ctx context.Context, pending []string, parallelis
 // A label on a node this run selects but no longer has pending does not hold
 // the batch: the caller runs with no Job or reboot of its own outstanding, so
 // the node is at the target and the label is left from a finished upgrade
-// (the Job expired before the outcome was recorded, or removing the label
-// failed). The cluster health gate still waits for the node to rejoin. The
-// label stays: it is the record that makes finishRun wait for health, and it
-// may belong to an overlapping plan.
+// (removing it failed). The cluster health gate still waits for the node to
+// rejoin. The label stays: it may belong to an overlapping plan.
 func (r *Reconciler) controlPlaneUpgradeInFlight(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade, batch, pending []string) (string, error) {
 	reader := r.APIReader
 	if reader == nil {
@@ -631,6 +676,57 @@ func (r *Reconciler) buildBatchImages(ctx context.Context, talosUpgrade *tupprv1
 	return batch, ctrl.Result{}, false
 }
 
+// trackUnrecordedNodes starts the reboot wait for nodes this run upgraded whose
+// Job was garbage collected before anything was recorded, because the
+// controller was down or a slower node held up the batch. The upgrading label
+// is their only trace. A node still on its old version is left to be retried.
+func (r *Reconciler) trackUnrecordedNodes(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) error {
+	nodes, err := r.nodesWithoutOutcome(ctx, talosUpgrade)
+	if err != nil {
+		return err
+	}
+
+	var unrecorded []string
+	for i := range nodes {
+		node := &nodes[i]
+		if node.Labels[constants.NodeUpgradingLabel] == "" {
+			continue
+		}
+		needsUpgrade, err := r.nodeNeedsUpgrade(ctx, node, talosUpgrade.Spec.Talos.Version)
+		if err != nil {
+			log.FromContext(ctx).V(1).Info("Could not check node without a recorded outcome", "node", node.Name, "error", err.Error())
+			continue
+		}
+		if !needsUpgrade {
+			unrecorded = append(unrecorded, node.Name)
+		}
+	}
+	return r.trackRebootingNodes(ctx, talosUpgrade, unrecorded)
+}
+
+// nodesWithoutOutcome returns the selected nodes this run has not recorded as
+// completed or failed. It is for passes where the run has no Job of its own
+// outstanding: a node that has one belongs to an overlapping plan and is left out.
+func (r *Reconciler) nodesWithoutOutcome(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) ([]corev1.Node, error) {
+	nodes, err := r.getSortedNodes(ctx, talosUpgrade.Spec.NodeSelector)
+	if err != nil {
+		return nil, err
+	}
+	jobList, err := jobs.ListJobsByLabel(ctx, r.Client, r.ControllerNamespace, talosUpgradeAppName)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(nodes, func(node corev1.Node) bool {
+		return slices.Contains(talosUpgrade.Status.CompletedNodes, node.Name) ||
+			slices.ContainsFunc(talosUpgrade.Status.FailedNodes, func(fn tupprv1alpha1.NodeUpgradeStatus) bool {
+				return fn.NodeName == node.Name
+			}) ||
+			slices.ContainsFunc(jobList, func(job batchv1.Job) bool {
+				return job.Labels[targetNodeLabelKey] == node.Name
+			})
+	}), nil
+}
+
 // processRebootingNodes resumes the post-upgrade reboot wait for nodes whose
 // upgrade Job no longer exists (e.g. garbage collected by its TTL while the
 // node was still down). Each tracked node is verified against the Talos API:
@@ -721,7 +817,7 @@ func (r *Reconciler) parkForClosedWindow(ctx context.Context, talosUpgrade *tupp
 func (r *Reconciler) recordOutOfBandCompletedNodes(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) (resumed bool, err error) {
 	logger := log.FromContext(ctx)
 
-	nodes, err := r.getSortedNodes(ctx, talosUpgrade.Spec.NodeSelector)
+	nodes, err := r.nodesWithoutOutcome(ctx, talosUpgrade)
 	if err != nil {
 		return false, err
 	}
@@ -731,15 +827,6 @@ func (r *Reconciler) recordOutOfBandCompletedNodes(ctx context.Context, talosUpg
 
 	for i := range nodes {
 		node := &nodes[i]
-		if slices.Contains(talosUpgrade.Status.CompletedNodes, node.Name) {
-			continue
-		}
-		if slices.ContainsFunc(talosUpgrade.Status.FailedNodes, func(fn tupprv1alpha1.NodeUpgradeStatus) bool {
-			return fn.NodeName == node.Name
-		}) {
-			continue
-		}
-
 		needsUpgrade, err := r.nodeNeedsUpgrade(ctx, node, crdTargetVersion)
 		if err != nil {
 			if talos.IsTransientError(err) {
@@ -972,6 +1059,16 @@ func (r *Reconciler) drainNode(ctx context.Context, nodeName string, drainSpec *
 	return nil
 }
 
+// imageRepo returns an image ref without its tag and digest, and whether it had
+// either. A colon before the last slash belongs to the registry's port.
+func imageRepo(ref string) (string, bool) {
+	repo, _, hasDigest := strings.Cut(ref, "@")
+	if tag := strings.LastIndexByte(repo, ':'); tag > strings.LastIndexByte(repo, '/') {
+		return repo[:tag], true
+	}
+	return repo, hasDigest
+}
+
 // Matches the canonical generic installer and any mirror that keeps the "/siderolabs/installer" suffix.
 func looksLikeGenericInstaller(repo string) bool {
 	return repo == constants.GenericInstallerRepo || strings.HasSuffix(repo, "/siderolabs/installer")
@@ -1050,7 +1147,7 @@ func (r *Reconciler) buildTalosUpgradeImage(ctx context.Context, talosUpgrade *t
 		return targetImage, nil
 	}
 
-	repo, _, ok := strings.Cut(currentImage, ":")
+	repo, ok := imageRepo(currentImage)
 	if !ok || repo == "" {
 		return "", fmt.Errorf("invalid current image format for node %s: %s", nodeName, currentImage)
 	}
@@ -1074,7 +1171,7 @@ func (r *Reconciler) buildTalosUpgradeImage(ctx context.Context, talosUpgrade *t
 			return targetImage, nil
 		}
 		return "", fmt.Errorf(
-			"node %s: install image %q does not embed the runtime schematic %s; reinstalling would wipe extensions. Fix .machine.install.image to a factory image, or set annotation %s",
+			"node %s: install image %q does not embed the runtime schematic %s; reinstalling could wipe extensions. If the node should run the schematic of its install image, upgrade it to that image manually; otherwise fix the install image in the machine config, or set annotation %s",
 			nodeName, currentImage, ext.Schematic, constants.FactoryURLAnnotation)
 	}
 	if ext.Schematic == "" && len(ext.Extensions) > 0 && looksLikeGenericInstaller(repo) {
@@ -1145,6 +1242,15 @@ func (r *Reconciler) verifyNodeUpgrade(ctx context.Context, talosUpgrade *tupprv
 			currentVersion: currentVersion,
 			targetVersion:  targetVersion,
 		}
+	}
+
+	// Until the kubelet reports in after the reboot, the Node keeps the status
+	// from before it, a Ready condition included. osImage tells the two apart.
+	if reported := nodeutil.TalosVersionFromOSImage(node.Status.NodeInfo.OSImage); reported != "" && reported != targetVersion {
+		return false, fmt.Errorf("kubelet on node %s has not reported in since the reboot: its Node still shows Talos %s", nodeName, reported)
+	}
+	if !isNodeReady(node) {
+		return false, fmt.Errorf("node %s is not Ready in Kubernetes", nodeName)
 	}
 
 	logger.V(1).Info("Node upgrade verification successful",
