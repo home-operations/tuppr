@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
@@ -41,6 +42,11 @@ func (v *Validator) ValidateUpdate(ctx context.Context, old, k *tupprv1alpha1.Ku
 	if err := validation.ValidateUpdateInProgress(old.Status.Conditions, old.Status.Phase, old.Spec, k.Spec); err != nil {
 		logger.Info("Rejected KubernetesUpgrade", "targetVersion", k.Spec.Kubernetes.Version, "reason", err.Error())
 		return nil, err
+	}
+	// Removing the finalizer is an update too, so a spec that no longer passes
+	// validation must not keep a deleted resource from going away.
+	if k.DeletionTimestamp != nil && equality.Semantic.DeepEqual(old.Spec, k.Spec) {
+		return nil, nil
 	}
 	return v.validate(ctx, k)
 }

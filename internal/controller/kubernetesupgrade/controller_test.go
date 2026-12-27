@@ -1250,6 +1250,37 @@ func TestKubernetesUpgradeReconciler_MaintenanceWindowBlocks(t *testing.T) {
 	}
 }
 
+func TestKubernetesUpgradeReconciler_InvalidMaintenanceWindowIsReported(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test", func(ku *tupprv1alpha1.KubernetesUpgrade) {
+		controllerutil.AddFinalizer(ku, KubernetesUpgradeFinalizer)
+		ku.Spec.Maintenance = &tupprv1alpha1.MaintenanceSpec{Windows: []tupprv1alpha1.WindowSpec{{
+			Start: "0 0 30 2 *", Duration: metav1.Duration{Duration: 4 * time.Hour}, Timezone: testTimezoneUTC,
+		}}}
+		ku.Status.ObservedGeneration = ku.Generation
+	})
+
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(ku).WithStatusSubresource(ku).Build()
+	r := &Reconciler{
+		Client:              cl,
+		Scheme:              scheme,
+		ControllerNamespace: testNamespace,
+		HealthChecker:       &mockHealthChecker{},
+		TalosClient:         &mockTalosClient{},
+		VersionGetter:       &mockVersionGetter{version: testK8sVersion},
+		MetricsReporter:     metrics.NewReporter(),
+		Now:                 &fixedClock{t: time.Date(2025, 6, 15, 10, 0, 0, 0, time.UTC)},
+	}
+
+	if result := reconcileK8s(t, r, testNameStr); result.RequeueAfter != 30*time.Second {
+		t.Fatalf("expected a retry in 30s, got %v", result.RequeueAfter)
+	}
+	status := getK8sUpgrade(t, cl, testNameStr).Status
+	if status.Phase != tupprv1alpha1.JobPhasePending || !strings.Contains(status.Message, "never fires") {
+		t.Fatalf("expected Pending with the schedule error, got %s: %s", status.Phase, status.Message)
+	}
+}
+
 func TestKubernetesUpgradeReconciler_MaintenanceWindowAllows(t *testing.T) {
 	scheme := newTestScheme()
 	now := time.Date(2025, 6, 15, 3, 0, 0, 0, time.UTC) // Inside window

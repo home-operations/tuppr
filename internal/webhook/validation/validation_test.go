@@ -488,6 +488,12 @@ func TestValidateMaintenanceWindows_Valid(t *testing.T) {
 	}
 }
 
+func TestValidateMaintenanceWindows_RareScheduleIsValid(t *testing.T) {
+	if _, err := ValidateMaintenanceWindows(mwSpec(mwWindow("0 0 29 2 THU", 4*time.Hour, "UTC"))); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 func TestValidateMaintenanceWindows_Rejections(t *testing.T) {
 	tests := []struct {
 		name string
@@ -495,6 +501,7 @@ func TestValidateMaintenanceWindows_Rejections(t *testing.T) {
 	}{
 		{"invalid cron", mwSpec(mwWindow("not valid", 4*time.Hour, "UTC"))},
 		{"invalid timezone", mwSpec(mwWindow("0 2 * * *", 4*time.Hour, "Not/Real"))},
+		{"schedule that never fires", mwSpec(mwWindow("0 0 30 2 *", 4*time.Hour, "UTC"))},
 		{"zero duration", mwSpec(mwWindow("0 2 * * *", 0, "UTC"))},
 		{"negative duration", mwSpec(mwWindow("0 2 * * *", -time.Hour, "UTC"))},
 		{"exceeds 7 days", mwSpec(mwWindow("0 2 * * *", 169*time.Hour, "UTC"))},

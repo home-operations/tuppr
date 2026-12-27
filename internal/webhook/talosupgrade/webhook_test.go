@@ -362,6 +362,35 @@ func TestTalosUpgrade_ValidateUpdate_AllowsNoSpecChangeWhileInProgress(t *testin
 	}
 }
 
+func TestTalosUpgrade_ValidateUpdate_DeletedResourceSkipsSpecValidation(t *testing.T) {
+	neverFires := func(tu *tupprv1alpha1.TalosUpgrade) {
+		tu.Spec.Maintenance = &tupprv1alpha1.MaintenanceSpec{
+			Windows: []tupprv1alpha1.WindowSpec{
+				{Start: "0 0 30 2 *", Duration: metav1.Duration{Duration: 4 * time.Hour}, Timezone: testTzUTC},
+			},
+		}
+	}
+	old := newTalosUpgrade("test", neverFires)
+	updated := newTalosUpgrade("test", neverFires)
+	v := newTalosValidator(talosConfigSecretWithKey(testNamespace, validTalosConfig()))
+
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err == nil {
+		t.Fatal("expected the schedule to be rejected before deletion")
+	}
+
+	now := metav1.Now()
+	old.DeletionTimestamp, updated.DeletionTimestamp = &now, &now
+	old.Finalizers = []string{"tuppr.home-operations.com/test"}
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err != nil {
+		t.Fatalf("expected the finalizer removal to be allowed, got: %v", err)
+	}
+
+	updated.Spec.Talos.Version = "v1.12.0"
+	if _, err := v.ValidateUpdate(context.Background(), old, updated); err == nil {
+		t.Fatal("expected a spec change on a deleted resource to be validated")
+	}
+}
+
 func TestTalosUpgrade_ValidateUpdate_AllowsSpecChangeWhenNotInProgress(t *testing.T) {
 	for _, phase := range []tupprv1alpha1.JobPhase{tupprv1alpha1.JobPhasePending, tupprv1alpha1.JobPhaseCompleted, tupprv1alpha1.JobPhaseFailed, ""} {
 		t.Run("phase_"+string(phase), func(t *testing.T) {

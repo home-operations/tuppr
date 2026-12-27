@@ -1,6 +1,7 @@
 package maintenance
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/home-operations/tuppr/api/v1alpha1"
@@ -10,6 +11,11 @@ import (
 var CronjobDefaultOption = cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow
 
 const RequeueCap = 5 * time.Minute
+
+// scheduleSearchYears spans a full Gregorian cycle, so a schedule with no run in
+// it never has one. go-cron's default of 5 years misses rare dates, such as a
+// leap day on a given weekday.
+const scheduleSearchYears = 400
 
 type WindowResult struct {
 	Allowed          bool
@@ -56,13 +62,24 @@ func CheckWindow(spec *v1alpha1.MaintenanceSpec, now time.Time) (*WindowResult, 
 	}, nil
 }
 
+// ParseSchedule parses a window's start and rejects a schedule that never fires.
+func ParseSchedule(start string) (cron.Schedule, error) {
+	sched, err := cron.MustNewParser(CronjobDefaultOption).WithMaxSearchYears(scheduleSearchYears).Parse(start)
+	if err != nil {
+		return nil, err
+	}
+	if sched.Next(time.Now()).IsZero() {
+		return nil, fmt.Errorf("schedule %q never fires", start)
+	}
+	return sched, nil
+}
+
 func checkSingleWindow(window v1alpha1.WindowSpec, now time.Time) (*WindowResult, error) {
 	location, err := time.LoadLocation(window.Timezone)
 	if err != nil {
 		return nil, err
 	}
-	specParser := cron.MustNewParser(CronjobDefaultOption)
-	sched, err := specParser.Parse(window.Start)
+	sched, err := ParseSchedule(window.Start)
 	if err != nil {
 		return nil, err
 	}

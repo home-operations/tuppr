@@ -185,6 +185,38 @@ func TestWindowResult_RequeueAfter(t *testing.T) {
 	}
 }
 
+func TestCheckWindow_RareSchedule(t *testing.T) {
+	paris, err := time.LoadLocation("Europe/Paris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name  string
+		start string
+		tz    string
+		now   time.Time
+		next  time.Time
+	}{
+		{"leap day on a weekday", "0 0 29 2 THU", "UTC",
+			time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC), time.Date(2052, 2, 29, 0, 0, 0, 0, time.UTC)},
+		{"leap day across a common century year", "0 0 29 2 *", "UTC",
+			time.Date(2096, 3, 10, 0, 0, 0, 0, time.UTC), time.Date(2104, 2, 29, 0, 0, 0, 0, time.UTC)},
+		{"window just closed in its own timezone", "0 0 1 1 FRI", "Europe/Paris",
+			time.Date(2026, 12, 31, 23, 30, 0, 0, time.UTC), time.Date(2038, 1, 1, 0, 0, 0, 0, paris)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := CheckWindow(spec(window(tc.start, 15*time.Minute, tc.tz)), tc.now)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if result.Allowed || !result.NextWindowStart.Equal(tc.next) {
+				t.Fatalf("expected a closed window that opens at %v, got %+v", tc.next, result)
+			}
+		})
+	}
+}
+
 func TestCheckWindow_InvalidInputs(t *testing.T) {
 	tests := []struct {
 		name string
@@ -192,6 +224,7 @@ func TestCheckWindow_InvalidInputs(t *testing.T) {
 	}{
 		{"invalid cron", spec(window("not a cron", 4*time.Hour, "UTC"))},
 		{"invalid timezone", spec(window("0 2 * * *", 4*time.Hour, "Not/Real"))},
+		{"schedule that never fires", spec(window("0 0 30 2 *", 4*time.Hour, "UTC"))},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

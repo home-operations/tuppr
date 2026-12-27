@@ -382,6 +382,7 @@ spec:
 ```
 
 - Upgrades stay `Pending` outside every window.
+- The webhook rejects a schedule that never fires, such as `0 0 30 2 *`.
 - Multiple windows are a union (any open window allows a start).
 - A `TalosUpgrade` re-checks the window between nodes.
 - No windows configured → upgrades start immediately.
