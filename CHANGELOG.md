@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.18](https://github.com/home-operations/tuppr/compare/0.5.17...0.5.18) (2026-12-27)
+
+
+### Bug Fixes
+
+* **controller:** stop lost changes and overlapping upgrades on suspend and reset ([#879](https://github.com/home-operations/tuppr/issues/879)) ([52a3290](https://github.com/home-operations/tuppr/commit/52a329066688bcd8202a51b7d143ae35cdd64016))
+* **talosupgrade:** explain how to resolve a schematic mismatch ([#876](https://github.com/home-operations/tuppr/issues/876)) ([88d4b08](https://github.com/home-operations/tuppr/commit/88d4b0857e76c4d5ab150b31ef6a96625e75d047))
+* **talosupgrade:** stop old hook Jobs before a reset starts a new run ([#682](https://github.com/home-operations/tuppr/issues/682)) ([4604510](https://github.com/home-operations/tuppr/commit/460451089bf460a0ab695b1627665c494255e7dd))
+
+
+### Documentation
+
+* complete the steps for changing a node's schematic ([#878](https://github.com/home-operations/tuppr/issues/878)) ([becdd08](https://github.com/home-operations/tuppr/commit/becdd08af1ea1834c7084655c1dd20c5771b1877))
+
 ## [0.5.17](https://github.com/home-operations/tuppr/compare/0.5.16...0.5.17) (2026-12-27)
 
 
