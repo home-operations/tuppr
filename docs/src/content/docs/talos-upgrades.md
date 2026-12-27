@@ -561,15 +561,20 @@ tuppr compares Talos versions only, so a new system extension or kernel argument
 does not start an upgrade. Roll it out with the tool that manages your machine
 config:
 
-1. Put the new schematic in the node's install image and apply the machine
-   config.
-2. Upgrade the node to that image, for example with
+1. If a run is active, [suspend it](/operations/#suspend-and-resume). An upgrade
+   Job that already runs continues, so wait until it finishes and its node is
+   `Ready`.
+2. Put the new schematic in the node's install image and apply the machine
+   config. If the node has the `factory-url` and `schematic` annotations, set
+   `schematic` to the new value too. Otherwise the next version upgrade brings
+   the old schematic back.
+3. Upgrade the node to that image, for example with
    `talosctl upgrade --image <install-image>` or
    [`topf upgrade`](https://postfinance.github.io/topf/latest/commands/upgrade/).
-   If a run is active, [suspend it](/operations/#suspend-and-resume) first.
+4. If you suspended a run, resume it.
 
-The next version upgrade keeps the new schematic. If you do only one of the two
-steps, the install image and the running node can name different schematics. The
+The next version upgrade keeps the new schematic. If you do only step 2 or only
+step 3, the install image and the running node can name different schematics. The
 next run then stays `Pending` with an error and upgrades no further nodes. It
 continues on its own once the two match.
 
