@@ -158,9 +158,9 @@ func TestTalosUpgrade_ValidateCreate_UpgradePath(t *testing.T) {
 		},
 		{
 			name:         "alpha of a minor newer than the compatibility data warns",
-			target:       "v1.15.0-alpha.2",
+			target:       "v1.99.0-alpha.2",
 			nodes:        []*corev1.Node{newTalosNode(testNode1, "v1.14.1", testKube133)},
-			wantWarnings: []string{"Talos v1.15.0-alpha.2 is not in the compatibility data"},
+			wantWarnings: []string{"Talos v1.99.0-alpha.2 is not in the compatibility data"},
 		},
 		{
 			name:    "host too old for the target",
