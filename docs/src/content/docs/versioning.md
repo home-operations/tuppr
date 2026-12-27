@@ -52,7 +52,7 @@ spec field, so you merge one incremental step at a time:
 spec:
   talos:
     # renovate: datasource=docker depName=ghcr.io/siderolabs/talos
-    version: v1.14.9
+    version: v1.15.0
 ```
 
 The same pattern works for `KubernetesUpgrade` with

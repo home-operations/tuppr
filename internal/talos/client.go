@@ -43,12 +43,12 @@ type realTalosClient struct {
 
 func (r *realTalosClient) COSIGet(ctx context.Context, namespace, typ, id string) (resource.Resource, error) {
 	md := resource.NewMetadata(namespace, typ, id, resource.VersionUndefined)
-	return r.COSI.Get(ctx, md)
+	return r.State().Get(ctx, md)
 }
 
 func (r *realTalosClient) COSIList(ctx context.Context, namespace, typ string) ([]resource.Resource, error) {
 	kind := resource.NewMetadata(namespace, typ, "", resource.VersionUndefined)
-	list, err := r.COSI.List(ctx, kind)
+	list, err := r.State().List(ctx, kind)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,7 @@ func (r *realTalosClient) COSIList(ctx context.Context, namespace, typ string) (
 }
 
 func (r *realTalosClient) ImagePull(ctx context.Context, req *machine.ImageServicePullRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[machine.ImageServicePullResponse], error) {
-	return r.ImageClient.Pull(ctx, req, opts...)
+	return r.ImageService().Pull(ctx, req, opts...)
 }
 
 // COSIGetRawSpec fetches a resource over the raw COSI state API and returns its
