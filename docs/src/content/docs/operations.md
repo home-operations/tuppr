@@ -40,8 +40,15 @@ that already runs.
 
 ## Retry a failed upgrade
 
-`Failed` is terminal - the controller stops reconciling until you act. Three
-ways to retry:
+`Failed` is terminal - the controller stops reconciling until you act. A run
+that stops on a failed node first runs its post-hooks (`PostHook` phase), then
+becomes `Failed`. If the post-hooks must finish, for example to unset Ceph
+`noout`, wait for `Failed` before you retry. Until then the webhook rejects spec
+edits, but a reset stops the hook Job that is still running. The new run starts
+once that Job is gone, or after about 2 minutes if its pod cannot stop because
+its node is down.
+
+Three ways to retry:
 
 ```bash
 # Reset: wipe runtime state (phase, completed/failed nodes, hook progress),

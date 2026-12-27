@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -32,6 +33,11 @@ const (
 	hookJobBackoffLimit       = int32(0)
 	hookJobTTLAfterFinished   = int32(300)
 	hookJobGracePeriodSeconds = int64(30)
+
+	// hookJobStopTimeout bounds how long a reset waits for a deleted hook Job
+	// to go. A pod on a node that has gone down can stay Terminating until
+	// the node returns, and a reset must not hang on it.
+	hookJobStopTimeout = 2 * time.Minute
 )
 
 func hookList(tu *tupprv1alpha1.TalosUpgrade, phase string) []tupprv1alpha1.HookSpec {
@@ -74,38 +80,98 @@ func (r *Reconciler) processHookPhase(ctx context.Context, tu *tupprv1alpha1.Tal
 	return r.startHookJob(ctx, tu, hooks[idx], phase, idx, len(hooks))
 }
 
+func (r *Reconciler) liveReader() client.Reader {
+	if r.APIReader != nil {
+		return r.APIReader
+	}
+	return r.Client
+}
+
+// listHookJobs returns the hook Jobs of this CR. It reads past the cache: the
+// hook indexes restart at 0 on a reset, so a Job the cache does not show yet
+// would survive the reset, and one it still shows would count for the new run.
+func (r *Reconciler) listHookJobs(ctx context.Context, tu *tupprv1alpha1.TalosUpgrade) ([]batchv1.Job, error) {
+	jobList := &batchv1.JobList{}
+	if err := r.liveReader().List(ctx, jobList,
+		client.InNamespace(r.ControllerNamespace),
+		client.MatchingLabels{appLabelKey: hookJobAppName},
+	); err != nil {
+		return nil, fmt.Errorf("list hook jobs for %s: %w", tu.Name, err)
+	}
+	return slices.DeleteFunc(jobList.Items, func(job batchv1.Job) bool {
+		return !metav1.IsControlledBy(&job, tu)
+	}), nil
+}
+
 // findActiveHookJob returns the in-flight hook Job (at most one — they run
 // sequentially) for this CR + phase + current index.
 func (r *Reconciler) findActiveHookJob(ctx context.Context, tu *tupprv1alpha1.TalosUpgrade, phase string) (*batchv1.Job, error) {
-	jobList := &batchv1.JobList{}
-	if err := r.List(ctx, jobList,
-		client.InNamespace(r.ControllerNamespace),
-		client.MatchingLabels{
-			appLabelKey:         hookJobAppName,
-			appInstanceLabelKey: tu.Name,
-			hookPhaseLabel:      phase,
-		},
-	); err != nil {
-		return nil, fmt.Errorf("list hook jobs for %s/%s: %w", tu.Name, phase, err)
+	hookJobs, err := r.listHookJobs(ctx, tu)
+	if err != nil {
+		return nil, err
 	}
 
-	idx := hookIndex(tu, phase)
-	for i := range jobList.Items {
-		job := &jobList.Items[i]
-		owner := metav1.GetControllerOf(job)
-		if owner == nil || owner.UID != tu.UID {
-			continue
+	idx := fmt.Sprintf("%d", hookIndex(tu, phase))
+	for i := range hookJobs {
+		job := &hookJobs[i]
+		if job.Labels[hookPhaseLabel] == phase && job.Labels[hookIndexLabel] == idx && !r.hookJobStuck(job) {
+			return job, nil
 		}
-		if job.Labels[hookIndexLabel] != fmt.Sprintf("%d", idx) {
-			continue
-		}
-		return job, nil
 	}
 	return nil, nil
 }
 
+// hookJobStuck reports whether a deleted hook Job is still there after
+// hookJobStopTimeout. A reset goes ahead without it, so it must not count for
+// the new run.
+func (r *Reconciler) hookJobStuck(job *batchv1.Job) bool {
+	return job.DeletionTimestamp != nil && r.Now.Now().Sub(job.DeletionTimestamp.Time) >= hookJobStopTimeout
+}
+
+// waitForHookJobsGone deletes the hook Jobs of a run that is being reset and
+// reports wait=true until they are gone, pods included, so that they do not
+// race the new run's hooks. It writes no status: every status patch records
+// the current generation as observed, which would swallow a pending spec reset.
+func (r *Reconciler) waitForHookJobsGone(ctx context.Context, tu *tupprv1alpha1.TalosUpgrade) (bool, error) {
+	logger := log.FromContext(ctx)
+
+	hookJobs, err := r.listHookJobs(ctx, tu)
+	if err != nil {
+		return true, err
+	}
+	wait := false
+	for i := range hookJobs {
+		job := &hookJobs[i]
+		if r.hookJobStuck(job) {
+			logger.Info("Hook job of the previous run does not stop, resetting without it", "job", job.Name)
+			continue
+		}
+		wait = true
+		if job.DeletionTimestamp != nil {
+			continue
+		}
+		if err := jobs.DeleteJob(ctx, r.Client, job); err != nil {
+			return true, fmt.Errorf("delete hook job %s: %w", job.Name, err)
+		}
+		logger.Info("Deleted hook job of the previous run, waiting for it to stop", "job", job.Name)
+	}
+	return wait, nil
+}
+
 func (r *Reconciler) startHookJob(ctx context.Context, tu *tupprv1alpha1.TalosUpgrade, hook tupprv1alpha1.HookSpec, phase string, idx, total int) (ctrl.Result, bool, error) {
 	logger := log.FromContext(ctx)
+
+	// The deletion of the previous hook's Job, or a reset, can wake the
+	// controller before the cache has the matching status. Starting from the
+	// old status would run a hook again.
+	live := &tupprv1alpha1.TalosUpgrade{}
+	if err := r.liveReader().Get(ctx, client.ObjectKeyFromObject(tu), live); err != nil {
+		return ctrl.Result{}, false, fmt.Errorf("read %s before starting a hook: %w", tu.Name, err)
+	}
+	if live.Status.Phase != tu.Status.Phase || hookIndex(live, phase) != idx {
+		logger.V(1).Info("Cached hook progress is stale, retrying", "hookPhase", phase, "cachedIndex", idx)
+		return ctrl.Result{RequeueAfter: time.Second}, false, nil
+	}
 
 	job := r.buildHookJob(tu, hook, phase, idx)
 	if err := controllerutil.SetControllerReference(tu, job, r.Scheme); err != nil {

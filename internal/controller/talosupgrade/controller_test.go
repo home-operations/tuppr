@@ -1861,13 +1861,9 @@ func TestTalosReconcile_FailedJobButNodeRebooting_TreatedAsRebooting(t *testing.
 	}
 }
 
-func TestTalosReconcile_FailedOffTargetJobWithOldVersion_FailsImmediately(t *testing.T) {
-	scheme := newTestScheme()
-	tu := newTalosUpgrade(testUpgradeName,
-		withFinalizer,
-		withPhase(tupprv1alpha1.JobPhaseUpgrading),
-	)
-	node := newNode(fakeNodeA, testNodeIP1)
+// offTargetFailedJob returns a failed upgrade Job for node-a whose pod ran on
+// node-b, so a node still at its old version fails without a reboot wait.
+func offTargetFailedJob() (*batchv1.Job, *corev1.Pod) {
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      testJobNameNodeA,
@@ -1897,6 +1893,17 @@ func TestTalosReconcile_FailedOffTargetJobWithOldVersion_FailsImmediately(t *tes
 		},
 		Spec: corev1.PodSpec{NodeName: fakeNodeB},
 	}
+	return job, pod
+}
+
+func TestTalosReconcile_FailedOffTargetJobWithOldVersion_FailsImmediately(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName,
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhaseUpgrading),
+	)
+	node := newNode(fakeNodeA, testNodeIP1)
+	job, pod := offTargetFailedJob()
 	tc := &mockTalosClient{
 		nodeVersions: map[string]string{testNodeIP1: testV110Talos},
 	}
