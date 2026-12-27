@@ -552,6 +552,27 @@ kubectl annotate node hcloud-01 \
   tuppr.home-operations.com/schematic="314b18a3f89d..."
 ```
 
+The `factory-url` and `schematic` annotations take effect only when the node's
+Talos version changes too. On their own they never start an upgrade.
+
+### Changing a node's schematic
+
+tuppr compares Talos versions only, so a new system extension or kernel argument
+does not start an upgrade. Roll it out with the tool that manages your machine
+config:
+
+1. Put the new schematic in the node's install image and apply the machine
+   config.
+2. Upgrade the node to that image, for example with
+   `talosctl upgrade --image <install-image>` or
+   [`topf upgrade`](https://postfinance.github.io/topf/latest/commands/upgrade/).
+   If a run is active, [suspend it](/operations/#suspend-and-resume) first.
+
+The next version upgrade keeps the new schematic. If you do only one of the two
+steps, the install image and the running node can name different schematics. The
+next run then stays `Pending` with an error and upgrades no further nodes. It
+continues on its own once the two match.
+
 ### How the upgrade image is resolved
 
 tuppr derives the image from each node's runtime state and
@@ -566,8 +587,9 @@ tuppr derives the image from each node's runtime state and
    up to v1.13; from v1.14, which Talos stopped publishing that image for, it
    moves to the Image Factory installer for the node's platform with the default
    (empty) schematic.
-3. **Safety net** → refuses with a clear error (pointing at `factory-url`) when
-   the runtime schematic isn't in the install-image path, or when reinstalling
+3. **Safety net** → refuses with a clear error when the runtime schematic isn't
+   in the install-image path (see
+   [Changing a node's schematic](#changing-a-nodes-schematic)), or when reinstalling
    the canonical generic installer would silently wipe installed system
    extensions.
 

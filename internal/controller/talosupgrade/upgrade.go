@@ -1171,7 +1171,7 @@ func (r *Reconciler) buildTalosUpgradeImage(ctx context.Context, talosUpgrade *t
 			return targetImage, nil
 		}
 		return "", fmt.Errorf(
-			"node %s: install image %q does not embed the runtime schematic %s; reinstalling would wipe extensions. Fix .machine.install.image to a factory image, or set annotation %s",
+			"node %s: install image %q does not embed the runtime schematic %s; reinstalling could wipe extensions. If the node should run the schematic of its install image, upgrade it to that image manually; otherwise fix the install image in the machine config, or set annotation %s",
 			nodeName, currentImage, ext.Schematic, constants.FactoryURLAnnotation)
 	}
 	if ext.Schematic == "" && len(ext.Extensions) > 0 && looksLikeGenericInstaller(repo) {
