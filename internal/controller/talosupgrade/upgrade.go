@@ -674,14 +674,9 @@ func (r *Reconciler) buildBatchImages(ctx context.Context, talosUpgrade *tupprv1
 // trackUnrecordedNodes starts the reboot wait for nodes this run upgraded whose
 // Job was garbage collected before anything was recorded, because the
 // controller was down or a slower node held up the batch. The upgrading label
-// is their only trace. A node still on its old version is left to be retried,
-// and one that still has a Job belongs to an overlapping plan.
+// is their only trace. A node still on its old version is left to be retried.
 func (r *Reconciler) trackUnrecordedNodes(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) error {
-	nodes, err := r.getSortedNodes(ctx, talosUpgrade.Spec.NodeSelector)
-	if err != nil {
-		return err
-	}
-	jobList, err := jobs.ListJobsByLabel(ctx, r.Client, r.ControllerNamespace, talosUpgradeAppName)
+	nodes, err := r.nodesWithoutOutcome(ctx, talosUpgrade)
 	if err != nil {
 		return err
 	}
@@ -689,14 +684,7 @@ func (r *Reconciler) trackUnrecordedNodes(ctx context.Context, talosUpgrade *tup
 	var unrecorded []string
 	for i := range nodes {
 		node := &nodes[i]
-		if node.Labels[constants.NodeUpgradingLabel] == "" ||
-			slices.Contains(talosUpgrade.Status.CompletedNodes, node.Name) ||
-			slices.ContainsFunc(talosUpgrade.Status.FailedNodes, func(fn tupprv1alpha1.NodeUpgradeStatus) bool {
-				return fn.NodeName == node.Name
-			}) ||
-			slices.ContainsFunc(jobList, func(job batchv1.Job) bool {
-				return job.Labels[targetNodeLabelKey] == node.Name
-			}) {
+		if node.Labels[constants.NodeUpgradingLabel] == "" {
 			continue
 		}
 		needsUpgrade, err := r.nodeNeedsUpgrade(ctx, node, talosUpgrade.Spec.Talos.Version)
@@ -709,6 +697,29 @@ func (r *Reconciler) trackUnrecordedNodes(ctx context.Context, talosUpgrade *tup
 		}
 	}
 	return r.trackRebootingNodes(ctx, talosUpgrade, unrecorded)
+}
+
+// nodesWithoutOutcome returns the selected nodes this run has not recorded as
+// completed or failed. It is for passes where the run has no Job of its own
+// outstanding: a node that has one belongs to an overlapping plan and is left out.
+func (r *Reconciler) nodesWithoutOutcome(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) ([]corev1.Node, error) {
+	nodes, err := r.getSortedNodes(ctx, talosUpgrade.Spec.NodeSelector)
+	if err != nil {
+		return nil, err
+	}
+	jobList, err := jobs.ListJobsByLabel(ctx, r.Client, r.ControllerNamespace, talosUpgradeAppName)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(nodes, func(node corev1.Node) bool {
+		return slices.Contains(talosUpgrade.Status.CompletedNodes, node.Name) ||
+			slices.ContainsFunc(talosUpgrade.Status.FailedNodes, func(fn tupprv1alpha1.NodeUpgradeStatus) bool {
+				return fn.NodeName == node.Name
+			}) ||
+			slices.ContainsFunc(jobList, func(job batchv1.Job) bool {
+				return job.Labels[targetNodeLabelKey] == node.Name
+			})
+	}), nil
 }
 
 // processRebootingNodes resumes the post-upgrade reboot wait for nodes whose
@@ -801,7 +812,7 @@ func (r *Reconciler) parkForClosedWindow(ctx context.Context, talosUpgrade *tupp
 func (r *Reconciler) recordOutOfBandCompletedNodes(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) (resumed bool, err error) {
 	logger := log.FromContext(ctx)
 
-	nodes, err := r.getSortedNodes(ctx, talosUpgrade.Spec.NodeSelector)
+	nodes, err := r.nodesWithoutOutcome(ctx, talosUpgrade)
 	if err != nil {
 		return false, err
 	}
@@ -811,15 +822,6 @@ func (r *Reconciler) recordOutOfBandCompletedNodes(ctx context.Context, talosUpg
 
 	for i := range nodes {
 		node := &nodes[i]
-		if slices.Contains(talosUpgrade.Status.CompletedNodes, node.Name) {
-			continue
-		}
-		if slices.ContainsFunc(talosUpgrade.Status.FailedNodes, func(fn tupprv1alpha1.NodeUpgradeStatus) bool {
-			return fn.NodeName == node.Name
-		}) {
-			continue
-		}
-
 		needsUpgrade, err := r.nodeNeedsUpgrade(ctx, node, crdTargetVersion)
 		if err != nil {
 			if talos.IsTransientError(err) {

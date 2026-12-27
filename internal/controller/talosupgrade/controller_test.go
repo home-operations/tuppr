@@ -5241,35 +5241,50 @@ func TestTalosReconcile_UnrecordedNodeWaitsForKubelet(t *testing.T) {
 // The upgrading label does not name its plan, so a node that another plan is
 // upgrading must be left alone even when it runs this plan's target version.
 func TestTalosReconcile_OverlappingPlanJobKeepsNode(t *testing.T) {
-	scheme := newTestScheme()
-	tu := newTalosUpgrade(testUpgradeName,
-		withFinalizer,
-		withPhase(tupprv1alpha1.JobPhaseUpgrading),
-	)
-	tu.Spec.Policy.WaitForVolumeDetach = true
-	shared := newNode(fakeNodeA, testNodeIP1)
-	shared.Labels = map[string]string{constants.NodeUpgradingLabel: upgradingLabelValue}
-	shared.Spec.Unschedulable = true
-	tc := &mockTalosClient{
-		nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion, testNodeIP2: testV110Talos},
-		installImages: map[string]string{testNodeIP2: testFactoryInstaller},
+	tests := []struct {
+		name         string
+		otherVersion string
+		wantPhase    tupprv1alpha1.JobPhase
+	}{
+		{name: "another node is pending", otherVersion: testV110Talos, wantPhase: tupprv1alpha1.JobPhaseDraining},
+		{name: "the run has nothing left to upgrade", otherVersion: fakeTalosVersion, wantPhase: tupprv1alpha1.JobPhaseCompleted},
 	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(tu, shared, newNode(fakeNodeB, testNodeIP2), upgradeJob("other", fakeNodeA, false)).
-		WithStatusSubresource(tu).Build()
-	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName,
+				withFinalizer,
+				withPhase(tupprv1alpha1.JobPhaseUpgrading),
+			)
+			tu.Spec.Policy.WaitForVolumeDetach = true
+			shared := newNode(fakeNodeA, testNodeIP1)
+			shared.Labels = map[string]string{constants.NodeUpgradingLabel: upgradingLabelValue}
+			shared.Spec.Unschedulable = true
+			tc := &mockTalosClient{
+				nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion, testNodeIP2: tt.otherVersion},
+				installImages: map[string]string{testNodeIP2: testFactoryInstaller},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, shared, newNode(fakeNodeB, testNodeIP2), upgradeJob("other", fakeNodeA, false)).
+				WithStatusSubresource(tu).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
 
-	reconcileTalos(t, r, testUpgradeName)
+			reconcileTalos(t, r, testUpgradeName)
 
-	updated := getTalosUpgrade(t, cl, testUpgradeName)
-	if len(updated.Status.CompletedNodes) != 0 || len(updated.Status.RebootingNodes) != 0 {
-		t.Fatalf("expected no outcome for node-a, got completed %v and rebooting %v", updated.Status.CompletedNodes, updated.Status.RebootingNodes)
-	}
-	if err := cl.Get(context.Background(), client.ObjectKeyFromObject(shared), shared); err != nil {
-		t.Fatalf("get node: %v", err)
-	}
-	if !shared.Spec.Unschedulable || !hasUpgradingLabel(t, cl, fakeNodeA) {
-		t.Fatal("expected node-a to stay cordoned and labeled")
+			updated := getTalosUpgrade(t, cl, testUpgradeName)
+			if updated.Status.Phase != tt.wantPhase {
+				t.Fatalf("expected phase %s, got: %s (%s)", tt.wantPhase, updated.Status.Phase, updated.Status.Message)
+			}
+			if slices.Contains(updated.Status.CompletedNodes, fakeNodeA) || len(updated.Status.RebootingNodes) != 0 {
+				t.Fatalf("expected no outcome for node-a, got completed %v and rebooting %v", updated.Status.CompletedNodes, updated.Status.RebootingNodes)
+			}
+			if err := cl.Get(context.Background(), client.ObjectKeyFromObject(shared), shared); err != nil {
+				t.Fatalf("get node: %v", err)
+			}
+			if !shared.Spec.Unschedulable || !hasUpgradingLabel(t, cl, fakeNodeA) {
+				t.Fatal("expected node-a to stay cordoned and labeled")
+			}
+		})
 	}
 }
 
