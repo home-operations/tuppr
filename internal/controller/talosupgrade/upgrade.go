@@ -1195,6 +1195,15 @@ func (r *Reconciler) verifyNodeUpgrade(ctx context.Context, talosUpgrade *tupprv
 		}
 	}
 
+	// Until the kubelet reports in after the reboot, the Node keeps the status
+	// from before it, a Ready condition included. osImage tells the two apart.
+	if reported := nodeutil.TalosVersionFromOSImage(node.Status.NodeInfo.OSImage); reported != "" && reported != targetVersion {
+		return false, fmt.Errorf("kubelet on node %s still reports Talos %s", nodeName, reported)
+	}
+	if !isNodeReady(node) {
+		return false, fmt.Errorf("node %s is not Ready in Kubernetes", nodeName)
+	}
+
 	logger.V(1).Info("Node upgrade verification successful",
 		"node", nodeName,
 		"currentVersion", currentVersion)

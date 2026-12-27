@@ -4995,12 +4995,21 @@ func TestTalosReconcile_RebootingNodeAfterJobGC_TimesOut(t *testing.T) {
 func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 	const previousVersion = "v1.11.0"
 	permissionDenied := grpcstatus.Error(codes.PermissionDenied, "not authorized")
+	upgraded := func() *mockTalosClient {
+		return &mockTalosClient{
+			nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion},
+			installImages: map[string]string{testNodeIP1: testFactoryInstaller},
+		}
+	}
+	kubeletDown := func(n *corev1.Node) { n.Status.Conditions[0].Status = corev1.ConditionUnknown }
+	staleReady := func(n *corev1.Node) { n.Status.NodeInfo.OSImage = "Talos (" + previousVersion + ")" }
 
 	tests := []struct {
 		name           string
 		deadlineOffset time.Duration
 		withJob        bool
 		withoutNode    bool
+		node           func(*corev1.Node)
 		talos          *mockTalosClient
 		wantFailed     string
 	}{
@@ -5045,6 +5054,47 @@ func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 			talos:          &mockTalosClient{checkReadyErr: permissionDenied},
 			wantFailed:     "not authorized",
 		},
+		{
+			name:           "kubelet down before the deadline keeps waiting",
+			deadlineOffset: 10 * time.Minute,
+			node:           kubeletDown,
+			talos:          upgraded(),
+		},
+		{
+			name:           "kubelet down past the deadline fails with the cause",
+			deadlineOffset: -time.Minute,
+			node:           kubeletDown,
+			talos:          upgraded(),
+			wantFailed:     "not Ready in Kubernetes",
+		},
+		{
+			name:           "Job still present: kubelet down before the deadline keeps waiting",
+			deadlineOffset: 10 * time.Minute,
+			withJob:        true,
+			node:           kubeletDown,
+			talos:          upgraded(),
+		},
+		{
+			name:           "Job still present: kubelet down past the deadline fails with the cause",
+			deadlineOffset: -time.Minute,
+			withJob:        true,
+			node:           kubeletDown,
+			talos:          upgraded(),
+			wantFailed:     "not Ready in Kubernetes",
+		},
+		{
+			name:           "Ready from before the reboot keeps waiting",
+			deadlineOffset: 10 * time.Minute,
+			node:           staleReady,
+			talos:          upgraded(),
+		},
+		{
+			name:           "Ready from before the reboot past the deadline fails with the cause",
+			deadlineOffset: -time.Minute,
+			node:           staleReady,
+			talos:          upgraded(),
+			wantFailed:     "still reports Talos " + previousVersion,
+		},
 	}
 
 	for _, tt := range tests {
@@ -5057,7 +5107,11 @@ func TestTalosReconcile_RebootingNodeVerifyErrors(t *testing.T) {
 			)
 			objs := []client.Object{tu}
 			if !tt.withoutNode {
-				objs = append(objs, newNode(fakeNodeA, testNodeIP1))
+				node := newNode(fakeNodeA, testNodeIP1)
+				if tt.node != nil {
+					tt.node(node)
+				}
+				objs = append(objs, node)
 			}
 			if tt.withJob {
 				objs = append(objs, &batchv1.Job{
@@ -5125,6 +5179,7 @@ func TestTalosReconcile_RebootingNodeAfterJobGC_CompletesWhenReady(t *testing.T)
 		withRebootingNodes(time.Now().Add(10*time.Minute), fakeNodeA),
 	)
 	node := newNode(fakeNodeA, testNodeIP1)
+	node.Status.NodeInfo.OSImage = "Talos (" + fakeTalosVersion + ")"
 	// Node came back at the target version.
 	tc := &mockTalosClient{
 		nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion},
