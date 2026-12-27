@@ -36,7 +36,9 @@ kubectl annotate kubernetesupgrade kubernetes tuppr.home-operations.com/suspend-
 ```
 
 A suspended resource starts nothing new, but it does not stop an upgrade Job
-that already runs.
+that already runs. Other upgrades wait until that Job finishes. After that, a
+suspended `TalosUpgrade` still blocks a `KubernetesUpgrade` until you resume or
+delete it, but a suspended resource does not block a `TalosUpgrade`.
 
 ## Retry a failed upgrade
 

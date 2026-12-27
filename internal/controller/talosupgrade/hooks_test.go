@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	tupprv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	"github.com/home-operations/tuppr/internal/constants"
@@ -614,6 +615,10 @@ func TestRunReset_WaitsForHookJobsToStop(t *testing.T) {
 	}{
 		{name: "reset annotation", opt: resetAnnotation},
 		{name: "spec change", opt: specChange, isSpecChange: true},
+		{name: "spec change while suspended", opt: func(tu *tupprv1alpha1.TalosUpgrade) {
+			specChange(tu)
+			tu.Annotations = map[string]string{constants.SuspendAnnotation: "spec edit"}
+		}, isSpecChange: true},
 		{name: "reset annotation with a hook pod that never stops", opt: resetAnnotation, podNeverStops: true},
 	}
 	for _, tt := range tests {
@@ -675,8 +680,8 @@ func TestRunReset_WaitsForHookJobsToStop(t *testing.T) {
 
 			if tt.podNeverStops {
 				// Its pod is stuck Terminating on a node that went down: the
-				// reset stops waiting after hookJobStopTimeout.
-				r.Now = &fixedClock{t: jobs[0].DeletionTimestamp.Add(hookJobStopTimeout)}
+				// reset stops waiting after a while.
+				r.Now = &fixedClock{t: jobs[0].DeletionTimestamp.Add(2 * time.Minute)}
 			} else {
 				// Its pod stopped: the Job goes.
 				jobs[0].Finalizers = nil

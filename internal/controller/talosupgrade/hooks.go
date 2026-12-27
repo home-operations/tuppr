@@ -33,11 +33,6 @@ const (
 	hookJobBackoffLimit       = int32(0)
 	hookJobTTLAfterFinished   = int32(300)
 	hookJobGracePeriodSeconds = int64(30)
-
-	// hookJobStopTimeout bounds how long a reset waits for a deleted hook Job
-	// to go. A pod on a node that has gone down can stay Terminating until
-	// the node returns, and a reset must not hang on it.
-	hookJobStopTimeout = 2 * time.Minute
 )
 
 func hookList(tu *tupprv1alpha1.TalosUpgrade, phase string) []tupprv1alpha1.HookSpec {
@@ -121,11 +116,10 @@ func (r *Reconciler) findActiveHookJob(ctx context.Context, tu *tupprv1alpha1.Ta
 	return nil, nil
 }
 
-// hookJobStuck reports whether a deleted hook Job is still there after
-// hookJobStopTimeout. A reset goes ahead without it, so it must not count for
-// the new run.
+// hookJobStuck reports whether a deleted hook Job does not stop. A reset goes
+// ahead without it, so it must not count for the new run.
 func (r *Reconciler) hookJobStuck(job *batchv1.Job) bool {
-	return job.DeletionTimestamp != nil && r.Now.Now().Sub(job.DeletionTimestamp.Time) >= hookJobStopTimeout
+	return jobs.IsStuck(job, r.Now.Now())
 }
 
 // waitForHookJobsGone deletes the hook Jobs of a run that is being reset and
@@ -319,4 +313,11 @@ func resetRunProgress(status *tupprv1alpha1.TalosUpgradeStatus) {
 	status.PreHookFailed = false
 	status.PrePulledNodes = nil
 	status.PrePullFailure = nil
+}
+
+// hasRunProgress reports whether any field that a reset clears is set.
+func hasRunProgress(status *tupprv1alpha1.TalosUpgradeStatus) bool {
+	return len(status.CompletedNodes) > 0 || len(status.FailedNodes) > 0 || len(status.RebootingNodes) > 0 ||
+		status.PreHookIndex > 0 || status.PostHookIndex > 0 || status.PreHookFailed ||
+		len(status.PrePulledNodes) > 0 || status.PrePullFailure != nil || status.CompletionCycles > 0
 }

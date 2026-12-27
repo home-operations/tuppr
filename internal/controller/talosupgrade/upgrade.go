@@ -45,19 +45,22 @@ func (r *Reconciler) processUpgrade(ctx context.Context, talosUpgrade *tupprv1al
 
 	logger.V(1).Info("Starting upgrade processing")
 
-	suspended, suspendErr := r.handleSuspendAnnotation(ctx, talosUpgrade)
 	// The silence leases ride every reconcile pass: extended while the run is
 	// active, expired when it parks, suspends, or finishes.
+	_, suspended := talosUpgrade.Annotations[constants.SuspendAnnotation]
 	r.syncAlertSilences(ctx, talosUpgrade, suspended)
-	if suspendErr != nil || suspended {
-		return ctrl.Result{RequeueAfter: time.Minute * 30}, suspendErr
-	}
 
-	if resetRequested, err := r.handleResetAnnotation(ctx, talosUpgrade); err != nil || resetRequested {
+	// Ahead of every other status write, suspension included: each one records
+	// the generation as observed, and the spec change would not restart the run.
+	if reset, err := r.handleGenerationChange(ctx, talosUpgrade); err != nil || reset {
 		return ctrl.Result{RequeueAfter: time.Second * 30}, err
 	}
 
-	if reset, err := r.handleGenerationChange(ctx, talosUpgrade); err != nil || reset {
+	if suspended, err := r.handleSuspendAnnotation(ctx, talosUpgrade); err != nil || suspended {
+		return ctrl.Result{RequeueAfter: time.Minute * 30}, err
+	}
+
+	if resetRequested, err := r.handleResetAnnotation(ctx, talosUpgrade); err != nil || resetRequested {
 		return ctrl.Result{RequeueAfter: time.Second * 30}, err
 	}
 
@@ -292,7 +295,7 @@ func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, talosUpgrade *t
 func (r *Reconciler) checkCoordination(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) (ctrl.Result, bool) {
 	logger := log.FromContext(ctx)
 
-	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, talosUpgrade.Name, coordination.UpgradeTypeTalos)
+	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, r.ControllerNamespace, talosUpgrade, coordination.UpgradeTypeTalos)
 	if err != nil {
 		return r.reportReconcileError(ctx, talosUpgrade, upgradeaudit.ReasonCheckCoordination, "check for other active upgrades", time.Minute, err), true
 	}
@@ -318,7 +321,7 @@ func (r *Reconciler) claimTurn(ctx context.Context, talosUpgrade *tupprv1alpha1.
 	if reader == nil {
 		reader = r.Client
 	}
-	blocked, message, err := coordination.Claim(ctx, reader, talosUpgrade.Name, coordination.UpgradeTypeTalos, talosUpgrade.Status.Phase, func() error {
+	blocked, message, err := coordination.Claim(ctx, reader, r.ControllerNamespace, talosUpgrade, coordination.UpgradeTypeTalos, talosUpgrade.Status.Phase, func() error {
 		return r.setPhase(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, healthChecksRunningMessage)
 	})
 	switch {

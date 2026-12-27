@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"fmt"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -13,6 +14,10 @@ import (
 
 	"github.com/home-operations/tuppr/internal/constants"
 )
+
+// StopTimeout bounds how long tuppr waits for a deleted Job to go. A pod on a
+// node that has gone down can stay Terminating until the node returns.
+const StopTimeout = 2 * time.Minute
 
 var (
 	resourceCPU10m      = resource.MustParse("10m")
@@ -237,4 +242,9 @@ func IsFailed(job *batchv1.Job) bool {
 // IsTerminal returns true when the Job has finished, successfully or not.
 func IsTerminal(job *batchv1.Job) bool {
 	return IsSucceeded(job) || IsFailed(job)
+}
+
+// IsStuck returns true when a deleted Job is still there after StopTimeout.
+func IsStuck(job *batchv1.Job, now time.Time) bool {
+	return job.DeletionTimestamp != nil && now.Sub(job.DeletionTimestamp.Time) >= StopTimeout
 }

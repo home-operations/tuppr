@@ -29,6 +29,16 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 
 	logger.V(1).Info("Starting upgrade processing")
 
+	// Ahead of every other status write, suspension included: each one records
+	// the generation as observed, and the spec change would not restart the run.
+	reset, err := r.handleGenerationChange(ctx, kubernetesUpgrade)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if reset {
+		return ctrl.Result{RequeueAfter: time.Second * 30}, nil
+	}
+
 	suspended, err := r.handleSuspendAnnotation(ctx, kubernetesUpgrade)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -42,14 +52,6 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 		return ctrl.Result{}, err
 	}
 	if resetRequested {
-		return ctrl.Result{RequeueAfter: time.Second * 30}, nil
-	}
-
-	reset, err := r.handleGenerationChange(ctx, kubernetesUpgrade)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	if reset {
 		return ctrl.Result{RequeueAfter: time.Second * 30}, nil
 	}
 
@@ -239,7 +241,7 @@ func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, kubernetesUpgra
 func (r *Reconciler) checkCoordination(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool) {
 	logger := log.FromContext(ctx)
 
-	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, kubernetesUpgrade.Name, coordination.UpgradeTypeKubernetes)
+	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, r.ControllerNamespace, kubernetesUpgrade, coordination.UpgradeTypeKubernetes)
 	if err != nil {
 		return r.reportReconcileError(ctx, kubernetesUpgrade, upgradeaudit.ReasonCheckCoordination, "check for other active upgrades", time.Minute, err), true
 	}
@@ -265,7 +267,7 @@ func (r *Reconciler) claimTurn(ctx context.Context, kubernetesUpgrade *tupprv1al
 	if reader == nil {
 		reader = r.Client
 	}
-	blocked, message, err := coordination.Claim(ctx, reader, kubernetesUpgrade.Name, coordination.UpgradeTypeKubernetes, kubernetesUpgrade.Status.Phase, func() error {
+	blocked, message, err := coordination.Claim(ctx, reader, r.ControllerNamespace, kubernetesUpgrade, coordination.UpgradeTypeKubernetes, kubernetesUpgrade.Status.Phase, func() error {
 		return r.setPhase(ctx, kubernetesUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", healthChecksRunningMessage)
 	})
 	switch {
