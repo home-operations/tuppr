@@ -2,6 +2,7 @@ package kubernetesupgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -205,6 +206,7 @@ func TestK8sReconcile_SuspendAnnotation(t *testing.T) {
 	scheme := newTestScheme()
 	ku := newKubernetesUpgrade("test-upgrade",
 		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhaseUpgrading),
 		withK8sAnnotation(constants.SuspendAnnotation, "maintenance"),
 	)
 	cl := fake.NewClientBuilder().WithScheme(scheme).
@@ -263,6 +265,70 @@ func TestK8sReconcile_PartialUpgrade_PreventsCompletion(t *testing.T) {
 	}
 }
 
+func TestK8sReconcile_ResetKeepsConcurrentSuspend(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhaseFailed),
+		withK8sAnnotation(constants.ResetAnnotation, "true"),
+	)
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(ku).WithStatusSubresource(ku).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				edited := &tupprv1alpha1.KubernetesUpgrade{}
+				if err := c.Get(ctx, client.ObjectKeyFromObject(obj), edited); err != nil {
+					return err
+				}
+				edited.Annotations[constants.SuspendAnnotation] = "true"
+				if err := c.Update(ctx, edited); err != nil {
+					return err
+				}
+				return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	reconcileK8s(t, newK8sReconciler(cl, &mockVersionGetter{}, &mockTalosClient{}, &mockHealthChecker{}), "test-upgrade")
+
+	annotations := getK8sUpgrade(t, cl, "test-upgrade").Annotations
+	if _, exists := annotations[constants.SuspendAnnotation]; !exists {
+		t.Fatal("expected the suspend annotation added during the reset to survive")
+	}
+	if _, exists := annotations[constants.ResetAnnotation]; exists {
+		t.Fatal("expected reset annotation to be removed")
+	}
+}
+
+func TestK8sReconcile_RejectedResetRemovalWritesStatusOnce(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhaseFailed),
+		withK8sAnnotation(constants.ResetAnnotation, "true"),
+	)
+	statusWrites := 0
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(ku).WithStatusSubresource(ku).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+				return errors.New("rejected by the webhook")
+			},
+			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				statusWrites++
+				return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	r := newK8sReconciler(cl, &mockVersionGetter{}, &mockTalosClient{}, &mockHealthChecker{})
+
+	for range 3 {
+		if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(ku)}); err == nil {
+			t.Fatal("expected the rejected annotation removal to be returned")
+		}
+	}
+	if statusWrites != 1 {
+		t.Fatalf("expected one status write, got %d", statusWrites)
+	}
+}
+
 func TestK8sReconcile_ResetAnnotation(t *testing.T) {
 	scheme := newTestScheme()
 	ku := newKubernetesUpgrade("test-upgrade",
@@ -285,6 +351,72 @@ func TestK8sReconcile_ResetAnnotation(t *testing.T) {
 	}
 	if updated.Status.Phase != tupprv1alpha1.JobPhasePending {
 		t.Fatalf("expected phase reset to Pending, got: %s", updated.Status.Phase)
+	}
+}
+
+func TestK8sReconcile_SpecChangeWhileSuspendedRestartsRun(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhaseFailed),
+		withK8sGeneration(2, 1),
+		withK8sAnnotation(constants.SuspendAnnotation, "true"),
+	)
+	ku.Status.CompletionCycles = upgradeaudit.MaxCompletionCycles
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(ku).WithStatusSubresource(ku).Build()
+	r := newK8sReconciler(cl, &mockVersionGetter{}, &mockTalosClient{}, &mockHealthChecker{})
+
+	reconcileK8s(t, r, "test-upgrade")
+	reconcileK8s(t, r, "test-upgrade")
+
+	updated := getK8sUpgrade(t, cl, "test-upgrade")
+	if updated.Status.CompletionCycles != 0 {
+		t.Fatalf("expected the spec change to clear completionCycles, got: %d", updated.Status.CompletionCycles)
+	}
+	if updated.Status.ObservedGeneration != 2 || !strings.Contains(updated.Status.Message, "suspended") {
+		t.Fatalf("expected the new generation observed and the run suspended, got: %d %q", updated.Status.ObservedGeneration, updated.Status.Message)
+	}
+
+	// Every status write wakes the controller again.
+	reconcileK8s(t, r, "test-upgrade")
+	if again := getK8sUpgrade(t, cl, "test-upgrade"); again.ResourceVersion != updated.ResourceVersion {
+		t.Fatal("expected no further writes while suspended")
+	}
+}
+
+func TestK8sReconcile_ResetSurvivesFailedStatusWrite(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test-upgrade",
+		withK8sFinalizer,
+		withK8sPhase(tupprv1alpha1.JobPhaseFailed),
+		withK8sAnnotation(constants.ResetAnnotation, "true"),
+	)
+	failing := true
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(ku).WithStatusSubresource(ku).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				if failing {
+					return errors.New("status write failed")
+				}
+				return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	r := newK8sReconciler(cl, &mockVersionGetter{}, &mockTalosClient{}, &mockHealthChecker{})
+
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(ku)}); err == nil {
+		t.Fatal("expected the failed status write to be returned")
+	}
+	failing = false
+	reconcileK8s(t, r, "test-upgrade")
+
+	updated := getK8sUpgrade(t, cl, "test-upgrade")
+	if updated.Status.Phase != tupprv1alpha1.JobPhasePending {
+		t.Fatalf("expected the reset applied on the retry, got %s", updated.Status.Phase)
+	}
+	if _, exists := updated.Annotations[constants.ResetAnnotation]; exists {
+		t.Fatal("expected reset annotation to be removed")
 	}
 }
 

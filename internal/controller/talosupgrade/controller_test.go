@@ -2,6 +2,7 @@ package talosupgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -262,7 +263,7 @@ func withAnnotation(key, value string) func(*tupprv1alpha1.TalosUpgrade) {
 	}
 }
 
-func withGeneration(gen, observed int64) func(*tupprv1alpha1.TalosUpgrade) {
+func withGeneration(gen, observed int64) func(*tupprv1alpha1.TalosUpgrade) { //nolint:unparam
 	return func(tu *tupprv1alpha1.TalosUpgrade) {
 		tu.Generation = gen
 		tu.Status.ObservedGeneration = observed
@@ -374,6 +375,7 @@ func TestTalosReconcile_SuspendAnnotation(t *testing.T) {
 	scheme := newTestScheme()
 	tu := newTalosUpgrade(testUpgradeName,
 		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhaseUpgrading),
 		withAnnotation(constants.SuspendAnnotation, "maintenance window"),
 	)
 	cl := fake.NewClientBuilder().WithScheme(scheme).
@@ -391,6 +393,158 @@ func TestTalosReconcile_SuspendAnnotation(t *testing.T) {
 	}
 	if updated.Status.Message == "" {
 		t.Fatal("expected non-empty status message explaining suspension")
+	}
+}
+
+func TestTalosReconcile_SpecChangeWhileSuspendedRestartsRun(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName,
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhaseCompleted),
+		withGeneration(2, 1),
+		withCompletedNodes(fakeNodeA),
+		withAnnotation(constants.SuspendAnnotation, "true"),
+	)
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu).WithStatusSubresource(tu).Build()
+	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+
+	reconcileTalos(t, r, testUpgradeName)
+	reconcileTalos(t, r, testUpgradeName)
+
+	updated := getTalosUpgrade(t, cl, testUpgradeName)
+	if len(updated.Status.CompletedNodes) != 0 {
+		t.Fatalf("expected the spec change to clear completedNodes, got: %v", updated.Status.CompletedNodes)
+	}
+	if updated.Status.ObservedGeneration != 2 || !strings.Contains(updated.Status.Message, "suspended") {
+		t.Fatalf("expected the new generation observed and the run suspended, got: %d %q", updated.Status.ObservedGeneration, updated.Status.Message)
+	}
+
+	// Every status write wakes the controller again.
+	reconcileTalos(t, r, testUpgradeName)
+	if again := getTalosUpgrade(t, cl, testUpgradeName); again.ResourceVersion != updated.ResourceVersion {
+		t.Fatal("expected no further writes while suspended")
+	}
+}
+
+func TestTalosReconcile_ResetSurvivesFailedStatusWrite(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName,
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhaseFailed),
+		withFailedNodes(fakeNodeA),
+		withAnnotation(constants.ResetAnnotation, "true"),
+	)
+	failing := true
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu).WithStatusSubresource(tu).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				if failing {
+					return errors.New("status write failed")
+				}
+				return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+
+	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: types.NamespacedName{Name: testUpgradeName}}); err == nil {
+		t.Fatal("expected the failed status write to be returned")
+	}
+	failing = false
+	reconcileTalos(t, r, testUpgradeName)
+
+	updated := getTalosUpgrade(t, cl, testUpgradeName)
+	if updated.Status.Phase != tupprv1alpha1.JobPhasePending || len(updated.Status.FailedNodes) != 0 {
+		t.Fatalf("expected the reset applied on the retry, got %s and %v", updated.Status.Phase, updated.Status.FailedNodes)
+	}
+	if _, exists := updated.Annotations[constants.ResetAnnotation]; exists {
+		t.Fatal("expected reset annotation to be removed")
+	}
+}
+
+// Nodes that already run the target version are recorded without a new phase or
+// message, so a second reset can find both unchanged from the first one.
+func TestTalosReconcile_SecondResetClearsProgress(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName,
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhasePending),
+		withCompletedNodes(fakeNodeA),
+		withAnnotation(constants.ResetAnnotation, "true"),
+	)
+	tu.Status.Message = resetMessage
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu).WithStatusSubresource(tu).Build()
+
+	reconcileTalos(t, newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{}), testUpgradeName)
+
+	if completed := getTalosUpgrade(t, cl, testUpgradeName).Status.CompletedNodes; len(completed) != 0 {
+		t.Fatalf("expected completedNodes cleared, got: %v", completed)
+	}
+}
+
+func TestTalosReconcile_ResetKeepsConcurrentSuspend(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName,
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhaseFailed),
+		withAnnotation(constants.ResetAnnotation, "true"),
+	)
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu).WithStatusSubresource(tu).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				edited := &tupprv1alpha1.TalosUpgrade{}
+				if err := c.Get(ctx, client.ObjectKeyFromObject(obj), edited); err != nil {
+					return err
+				}
+				edited.Annotations[constants.SuspendAnnotation] = "concurrent edit"
+				if err := c.Update(ctx, edited); err != nil {
+					return err
+				}
+				return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	reconcileTalos(t, newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{}), testUpgradeName)
+
+	annotations := getTalosUpgrade(t, cl, testUpgradeName).Annotations
+	if _, exists := annotations[constants.SuspendAnnotation]; !exists {
+		t.Fatal("expected the suspend annotation added during the reset to survive")
+	}
+	if _, exists := annotations[constants.ResetAnnotation]; exists {
+		t.Fatal("expected reset annotation to be removed")
+	}
+}
+
+func TestTalosReconcile_RejectedResetRemovalWritesStatusOnce(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName,
+		withFinalizer,
+		withPhase(tupprv1alpha1.JobPhaseFailed),
+		withAnnotation(constants.ResetAnnotation, "true"),
+	)
+	statusWrites := 0
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu).WithStatusSubresource(tu).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+				return errors.New("rejected by the webhook")
+			},
+			SubResourcePatch: func(ctx context.Context, c client.Client, subResourceName string, obj client.Object, patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				statusWrites++
+				return c.SubResource(subResourceName).Patch(ctx, obj, patch, opts...)
+			},
+		}).Build()
+	r := newTalosReconciler(cl, scheme, &mockTalosClient{}, &mockHealthChecker{})
+
+	for range 3 {
+		if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(tu)}); err == nil {
+			t.Fatal("expected the rejected annotation removal to be returned")
+		}
+	}
+	if statusWrites != 1 {
+		t.Fatalf("expected one status write, got %d", statusWrites)
 	}
 }
 

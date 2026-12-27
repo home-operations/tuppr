@@ -45,19 +45,22 @@ func (r *Reconciler) processUpgrade(ctx context.Context, talosUpgrade *tupprv1al
 
 	logger.V(1).Info("Starting upgrade processing")
 
-	suspended, suspendErr := r.handleSuspendAnnotation(ctx, talosUpgrade)
 	// The silence leases ride every reconcile pass: extended while the run is
 	// active, expired when it parks, suspends, or finishes.
+	_, suspended := talosUpgrade.Annotations[constants.SuspendAnnotation]
 	r.syncAlertSilences(ctx, talosUpgrade, suspended)
-	if suspendErr != nil || suspended {
-		return ctrl.Result{RequeueAfter: time.Minute * 30}, suspendErr
-	}
 
-	if resetRequested, err := r.handleResetAnnotation(ctx, talosUpgrade); err != nil || resetRequested {
+	// Ahead of every other status write, suspension included: each one records
+	// the generation as observed, and the spec change would not restart the run.
+	if reset, err := r.handleGenerationChange(ctx, talosUpgrade); err != nil || reset {
 		return ctrl.Result{RequeueAfter: time.Second * 30}, err
 	}
 
-	if reset, err := r.handleGenerationChange(ctx, talosUpgrade); err != nil || reset {
+	if suspended, err := r.handleSuspendAnnotation(ctx, talosUpgrade); err != nil || suspended {
+		return ctrl.Result{RequeueAfter: time.Minute * 30}, err
+	}
+
+	if resetRequested, err := r.handleResetAnnotation(ctx, talosUpgrade); err != nil || resetRequested {
 		return ctrl.Result{RequeueAfter: time.Second * 30}, err
 	}
 

@@ -320,3 +320,10 @@ func resetRunProgress(status *tupprv1alpha1.TalosUpgradeStatus) {
 	status.PrePulledNodes = nil
 	status.PrePullFailure = nil
 }
+
+// hasRunProgress reports whether any field that a reset clears is set.
+func hasRunProgress(status *tupprv1alpha1.TalosUpgradeStatus) bool {
+	return len(status.CompletedNodes) > 0 || len(status.FailedNodes) > 0 || len(status.RebootingNodes) > 0 ||
+		status.PreHookIndex > 0 || status.PostHookIndex > 0 || status.PreHookFailed ||
+		len(status.PrePulledNodes) > 0 || status.PrePullFailure != nil || status.CompletionCycles > 0
+}

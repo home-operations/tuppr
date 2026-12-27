@@ -614,6 +614,10 @@ func TestRunReset_WaitsForHookJobsToStop(t *testing.T) {
 	}{
 		{name: "reset annotation", opt: resetAnnotation},
 		{name: "spec change", opt: specChange, isSpecChange: true},
+		{name: "spec change while suspended", opt: func(tu *tupprv1alpha1.TalosUpgrade) {
+			specChange(tu)
+			tu.Annotations = map[string]string{constants.SuspendAnnotation: "spec edit"}
+		}, isSpecChange: true},
 		{name: "reset annotation with a hook pod that never stops", opt: resetAnnotation, podNeverStops: true},
 	}
 	for _, tt := range tests {

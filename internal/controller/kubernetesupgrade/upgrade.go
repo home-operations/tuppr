@@ -29,6 +29,16 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 
 	logger.V(1).Info("Starting upgrade processing")
 
+	// Ahead of every other status write, suspension included: each one records
+	// the generation as observed, and the spec change would not restart the run.
+	reset, err := r.handleGenerationChange(ctx, kubernetesUpgrade)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	if reset {
+		return ctrl.Result{RequeueAfter: time.Second * 30}, nil
+	}
+
 	suspended, err := r.handleSuspendAnnotation(ctx, kubernetesUpgrade)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -42,14 +52,6 @@ func (r *Reconciler) processUpgrade(ctx context.Context, kubernetesUpgrade *tupp
 		return ctrl.Result{}, err
 	}
 	if resetRequested {
-		return ctrl.Result{RequeueAfter: time.Second * 30}, nil
-	}
-
-	reset, err := r.handleGenerationChange(ctx, kubernetesUpgrade)
-	if err != nil {
-		return ctrl.Result{}, err
-	}
-	if reset {
 		return ctrl.Result{RequeueAfter: time.Second * 30}, nil
 	}
 
