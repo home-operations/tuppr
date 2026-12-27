@@ -60,6 +60,11 @@ func (v *Validator) ValidateUpdate(ctx context.Context, old, t *tupprv1alpha1.Ta
 		logger.Info("Rejected TalosUpgrade", "targetVersion", t.Spec.Talos.Version, "reason", err.Error())
 		return nil, err
 	}
+	// Removing the finalizer is an update too, so a spec that no longer passes
+	// validation must not keep a deleted resource from going away.
+	if t.DeletionTimestamp != nil {
+		return nil, nil
+	}
 	// Only a changed target or selector re-checks the upgrade path, so a
 	// metadata-only update (such as removing the finalizer) is never refused
 	// because the nodes have moved on since the plan was admitted.

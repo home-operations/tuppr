@@ -1,6 +1,7 @@
 package maintenance
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/home-operations/tuppr/api/v1alpha1"
@@ -81,6 +82,9 @@ func checkSingleWindow(window v1alpha1.WindowSpec, now time.Time) (*WindowResult
 	}
 
 	next := sched.Next(localNow)
+	if next.IsZero() {
+		return nil, fmt.Errorf("schedule %q never fires", window.Start)
+	}
 	return &WindowResult{
 		Allowed:         false,
 		NextWindowStart: &next,
@@ -90,7 +94,8 @@ func checkSingleWindow(window v1alpha1.WindowSpec, now time.Time) (*WindowResult
 func lastFireTime(sched cron.Schedule, now time.Time) time.Time {
 	cursor := sched.Next(now.Add(-7 * 24 * time.Hour))
 	var lastFire time.Time
-	for !cursor.After(now) {
+	// Next returns the zero time, which is never after now, once nothing matches.
+	for !cursor.IsZero() && !cursor.After(now) {
 		lastFire = cursor
 		cursor = sched.Next(cursor)
 	}

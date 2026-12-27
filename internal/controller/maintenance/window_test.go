@@ -192,6 +192,7 @@ func TestCheckWindow_InvalidInputs(t *testing.T) {
 	}{
 		{"invalid cron", spec(window("not a cron", 4*time.Hour, "UTC"))},
 		{"invalid timezone", spec(window("0 2 * * *", 4*time.Hour, "Not/Real"))},
+		{"schedule that never fires", spec(window("0 0 30 2 *", 4*time.Hour, "UTC"))},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

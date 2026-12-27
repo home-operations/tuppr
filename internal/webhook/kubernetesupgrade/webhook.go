@@ -42,6 +42,11 @@ func (v *Validator) ValidateUpdate(ctx context.Context, old, k *tupprv1alpha1.Ku
 		logger.Info("Rejected KubernetesUpgrade", "targetVersion", k.Spec.Kubernetes.Version, "reason", err.Error())
 		return nil, err
 	}
+	// Removing the finalizer is an update too, so a spec that no longer passes
+	// validation must not keep a deleted resource from going away.
+	if k.DeletionTimestamp != nil {
+		return nil, nil
+	}
 	return v.validate(ctx, k)
 }
 

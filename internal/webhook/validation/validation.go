@@ -219,9 +219,12 @@ func ValidateMaintenanceWindow(window *tupprv1alpha1.WindowSpec) (admission.Warn
 	}
 	specParser := cron.MustNewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
-	_, err = specParser.Parse(window.Start)
+	sched, err := specParser.Parse(window.Start)
 	if err != nil {
 		return nil, err
+	}
+	if sched.Next(time.Now()).IsZero() {
+		return nil, fmt.Errorf("schedule %q never fires", window.Start)
 	}
 	if window.Duration.Duration <= 0 {
 		return nil, errors.New("duration must be positive")
