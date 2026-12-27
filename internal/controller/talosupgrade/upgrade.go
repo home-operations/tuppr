@@ -151,6 +151,10 @@ func (r *Reconciler) processUpgrade(ctx context.Context, talosUpgrade *tupprv1al
 		return r.handleBatchJobStatus(ctx, talosUpgrade, activeJobs, activeNodes)
 	}
 
+	if err := r.trackUnrecordedNodes(ctx, talosUpgrade); err != nil {
+		return r.reportReconcileError(ctx, talosUpgrade, upgradeaudit.ReasonFindNextNodes, "track nodes without a recorded outcome", time.Minute, err), nil
+	}
+
 	// The upgrade Job may have been garbage collected while a node was still
 	// rebooting; resume the reboot wait from status before anything else.
 	if result, done := r.processRebootingNodes(ctx, talosUpgrade); done {
@@ -522,10 +526,8 @@ func (r *Reconciler) nextBatch(ctx context.Context, pending []string, parallelis
 // A label on a node this run selects but no longer has pending does not hold
 // the batch: the caller runs with no Job or reboot of its own outstanding, so
 // the node is at the target and the label is left from a finished upgrade
-// (the Job expired before the outcome was recorded, or removing the label
-// failed). The cluster health gate still waits for the node to rejoin. The
-// label stays: it is the record that makes finishRun wait for health, and it
-// may belong to an overlapping plan.
+// (removing it failed). The cluster health gate still waits for the node to
+// rejoin. The label stays: it may belong to an overlapping plan.
 func (r *Reconciler) controlPlaneUpgradeInFlight(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade, batch, pending []string) (string, error) {
 	reader := r.APIReader
 	if reader == nil {
@@ -667,6 +669,46 @@ func (r *Reconciler) buildBatchImages(ctx context.Context, talosUpgrade *tupprv1
 		batch = append(batch, nodeImage{nodeName: nodeName, image: targetImage})
 	}
 	return batch, ctrl.Result{}, false
+}
+
+// trackUnrecordedNodes starts the reboot wait for nodes this run upgraded whose
+// Job was garbage collected before anything was recorded, because the
+// controller was down or a slower node held up the batch. The upgrading label
+// is their only trace. A node still on its old version is left to be retried,
+// and one that still has a Job belongs to an overlapping plan.
+func (r *Reconciler) trackUnrecordedNodes(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) error {
+	nodes, err := r.getSortedNodes(ctx, talosUpgrade.Spec.NodeSelector)
+	if err != nil {
+		return err
+	}
+	jobList, err := jobs.ListJobsByLabel(ctx, r.Client, r.ControllerNamespace, talosUpgradeAppName)
+	if err != nil {
+		return err
+	}
+
+	var unrecorded []string
+	for i := range nodes {
+		node := &nodes[i]
+		if node.Labels[constants.NodeUpgradingLabel] == "" ||
+			slices.Contains(talosUpgrade.Status.CompletedNodes, node.Name) ||
+			slices.ContainsFunc(talosUpgrade.Status.FailedNodes, func(fn tupprv1alpha1.NodeUpgradeStatus) bool {
+				return fn.NodeName == node.Name
+			}) ||
+			slices.ContainsFunc(jobList, func(job batchv1.Job) bool {
+				return job.Labels[targetNodeLabelKey] == node.Name
+			}) {
+			continue
+		}
+		needsUpgrade, err := r.nodeNeedsUpgrade(ctx, node, talosUpgrade.Spec.Talos.Version)
+		if err != nil {
+			log.FromContext(ctx).V(1).Info("Could not check node without a recorded outcome", "node", node.Name, "error", err.Error())
+			continue
+		}
+		if !needsUpgrade {
+			unrecorded = append(unrecorded, node.Name)
+		}
+	}
+	return r.trackRebootingNodes(ctx, talosUpgrade, unrecorded)
 }
 
 // processRebootingNodes resumes the post-upgrade reboot wait for nodes whose
@@ -1198,7 +1240,7 @@ func (r *Reconciler) verifyNodeUpgrade(ctx context.Context, talosUpgrade *tupprv
 	// Until the kubelet reports in after the reboot, the Node keeps the status
 	// from before it, a Ready condition included. osImage tells the two apart.
 	if reported := nodeutil.TalosVersionFromOSImage(node.Status.NodeInfo.OSImage); reported != "" && reported != targetVersion {
-		return false, fmt.Errorf("kubelet on node %s still reports Talos %s", nodeName, reported)
+		return false, fmt.Errorf("kubelet on node %s has not reported in since the reboot: its Node still shows Talos %s", nodeName, reported)
 	}
 	if !isNodeReady(node) {
 		return false, fmt.Errorf("node %s is not Ready in Kubernetes", nodeName)

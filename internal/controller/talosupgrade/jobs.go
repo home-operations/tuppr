@@ -164,6 +164,13 @@ func (r *Reconciler) handleBatchJobStatus(ctx context.Context, talosUpgrade *tup
 		}
 	}
 
+	// Recorded before any wait below, which can outlast the failed Job's TTL.
+	for _, nodeName := range failedNodes {
+		if err := r.processSingleJobFailure(ctx, talosUpgrade, nodeName, failedNodeMessages[nodeName]); err != nil {
+			return ctrl.Result{RequeueAfter: time.Minute}, err
+		}
+	}
+
 	// If any nodes are still rebooting, wait for all of them before proceeding.
 	// The wait is recorded in status with a deadline so it survives Job garbage
 	// collection and a node that never comes back is eventually marked failed.
@@ -192,28 +199,12 @@ func (r *Reconciler) handleBatchJobStatus(ctx context.Context, talosUpgrade *tup
 			}
 			return ctrl.Result{RequeueAfter: 30 * time.Second}, nil
 		}
-		// All rebooting nodes timed out; re-reconcile to stop on the failures.
+	}
+
+	// Re-reconcile to stop on the failures. That pass first waits for any node
+	// whose Job already expired, which activeJobs does not show.
+	if len(talosUpgrade.Status.FailedNodes) > 0 {
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
-	}
-
-	// Process failed jobs
-	for _, nodeName := range failedNodes {
-		if err := r.processSingleJobFailure(ctx, talosUpgrade, nodeName, failedNodeMessages[nodeName]); err != nil {
-			return ctrl.Result{RequeueAfter: time.Minute}, err
-		}
-	}
-
-	// Determine final batch outcome
-	if len(failedNodes) > 0 {
-		failedCount := len(failedNodes)
-		message := fmt.Sprintf("Batch upgrade stopped: %d nodes failed - stopping", failedCount)
-
-		if err := r.setPhase(ctx, talosUpgrade, tupprv1alpha1.JobPhaseFailed, message); err != nil {
-			return ctrl.Result{}, fmt.Errorf("update phase for batch failure: %w", err)
-		}
-
-		r.MetricsReporter.RecordActiveJobs(metrics.UpgradeTypeTalos, 0)
-		return ctrl.Result{RequeueAfter: time.Minute * 10}, nil
 	}
 
 	// All succeeded — ready for next batch
