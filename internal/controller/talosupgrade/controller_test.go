@@ -3398,6 +3398,41 @@ func TestTalosBuildTalosUpgradeImage_VersionSwapsPrivateRegistry(t *testing.T) {
 	}
 }
 
+func TestTalosBuildTalosUpgradeImage_KeepsRegistryPort(t *testing.T) {
+	tests := []struct {
+		name      string
+		schematic string
+	}{
+		{name: "no runtime schematic"},
+		{name: "matching runtime schematic", schematic: testabc},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName, withFinalizer)
+			tu.Spec.Talos.Version = fakeTalosVersion
+			node := newNode(fakeNodeA, testNodeIP1)
+			tc := &mockTalosClient{
+				installImages: map[string]string{testNodeIP1: "registry.example.com:5000/metal-installer/abc:v1.11.0"},
+				extensions:    map[string]talos.ExtensionInfo{testNodeIP1: {Schematic: tt.schematic}},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, node).WithStatusSubresource(tu).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+			image, err := r.buildTalosUpgradeImage(context.Background(), tu, fakeNodeA)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			expected := "registry.example.com:5000/metal-installer/abc:" + fakeTalosVersion
+			if image != expected {
+				t.Fatalf("expected %s, got %s", expected, image)
+			}
+		})
+	}
+}
+
 func TestTalosBuildTalosUpgradeImage_MovesVanillaGenericInstallerToFactory(t *testing.T) {
 	scheme := newTestScheme()
 	tu := newTalosUpgrade(testUpgradeName, withFinalizer)
@@ -3554,6 +3589,31 @@ func TestFactoryInstallerRepo(t *testing.T) {
 			got, ok := factoryInstallerRepo(tt.platform)
 			if got != tt.want || ok != tt.ok {
 				t.Fatalf("factoryInstallerRepo(%q) = (%q, %t), want (%q, %t)", tt.platform, got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestImageRepo(t *testing.T) {
+	const tag = ":v1.11.0"
+	digest := "@sha256:" + strings.Repeat("0", 64)
+
+	repos := []string{
+		"installer",
+		"registry.example.com/installer/abc",
+		"registry.example.com:5000/installer/abc",
+		"[fd00::5]:5000/installer/abc",
+	}
+
+	for _, repo := range repos {
+		t.Run(repo, func(t *testing.T) {
+			for _, suffix := range []string{tag, digest, tag + digest} {
+				if got, ok := imageRepo(repo + suffix); got != repo || !ok {
+					t.Errorf("imageRepo(%q) = %q, %t, want %q, true", repo+suffix, got, ok, repo)
+				}
+			}
+			if _, ok := imageRepo(repo); ok {
+				t.Errorf("imageRepo(%q) is ok without a tag or digest", repo)
 			}
 		})
 	}
