@@ -3192,15 +3192,22 @@ func TestTalosReconcile_WaitsForJobOfSuspendedKubernetesUpgrade(t *testing.T) {
 		nodeVersions:  map[string]string{testNodeIP1: testV110Talos},
 		installImages: map[string]string{testNodeIP1: testFactoryInstaller},
 	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(tu, ku, job, newNode(fakeNodeA, testNodeIP1)).WithStatusSubresource(tu, ku).Build()
-	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+	for name, cached := range map[string][]client.Object{
+		"cached":               {tu, ku, newNode(fakeNodeA, testNodeIP1), job},
+		"not yet in the cache": {tu, ku, newNode(fakeNodeA, testNodeIP1)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cached...).WithStatusSubresource(tu, ku).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+			r.APIReader = fake.NewClientBuilder().WithScheme(scheme).WithObjects(tu, ku, job).Build()
 
-	reconcileTalos(t, r, testUpgradeName)
+			reconcileTalos(t, r, testUpgradeName)
 
-	updated := getTalosUpgrade(t, cl, testUpgradeName)
-	if cond := findProgressing(updated.Status.Conditions); cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
-		t.Fatalf("expected Reason=%s, got %s %q", upgradeaudit.ReasonWaitingForOtherUpgrade, updated.Status.Phase, updated.Status.Message)
+			updated := getTalosUpgrade(t, cl, testUpgradeName)
+			if cond := findProgressing(updated.Status.Conditions); cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
+				t.Fatalf("expected Reason=%s, got %s %q", upgradeaudit.ReasonWaitingForOtherUpgrade, updated.Status.Phase, updated.Status.Message)
+			}
+		})
 	}
 }
 

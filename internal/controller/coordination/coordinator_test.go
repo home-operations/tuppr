@@ -13,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -183,7 +184,7 @@ func TestIsAnotherUpgradeActive(t *testing.T) {
 			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(tt.existingObjects...).Build()
 
 			// Updated call with currentName
-			blocked, msg, err := IsAnotherUpgradeActive(context.Background(), cl, testNamespace, tt.currentName, tt.currentType)
+			blocked, msg, err := IsAnotherUpgradeActive(context.Background(), cl, testNamespace, &metav1.ObjectMeta{Name: tt.currentName}, tt.currentType)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -271,7 +272,7 @@ func TestClaim(t *testing.T) {
 			).Build()
 
 			claimed := false
-			blocked, _, err := Claim(context.Background(), cl, testNamespace, talosUpgradeName, UpgradeTypeTalos, tt.cachedPhase, func() error {
+			blocked, _, err := Claim(context.Background(), cl, testNamespace, &metav1.ObjectMeta{Name: talosUpgradeName}, UpgradeTypeTalos, tt.cachedPhase, func() error {
 				claimed = true
 				return tt.claimErr
 			})
@@ -291,7 +292,7 @@ func TestClaim(t *testing.T) {
 func TestClaim_FailsWhenTheCallerIsGone(t *testing.T) {
 	cl := fake.NewClientBuilder().WithScheme(newTestScheme()).Build()
 
-	_, _, err := Claim(context.Background(), cl, testNamespace, k8sUpgradeName, UpgradeTypeKubernetes, tupprv1alpha1.JobPhasePending, func() error {
+	_, _, err := Claim(context.Background(), cl, testNamespace, &metav1.ObjectMeta{Name: k8sUpgradeName}, UpgradeTypeKubernetes, tupprv1alpha1.JobPhasePending, func() error {
 		t.Fatal("claim must not run for an upgrade that does not exist")
 		return nil
 	})
@@ -333,7 +334,7 @@ func TestClaim_OnlyOneOfTwoConcurrentUpgradesClaims(t *testing.T) {
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		blocked[0], _, errs[0] = Claim(ctx, reader, testNamespace, talosUpgradeName, UpgradeTypeTalos, tu.Status.Phase, func() error {
+		blocked[0], _, errs[0] = Claim(ctx, reader, testNamespace, tu, UpgradeTypeTalos, tu.Status.Phase, func() error {
 			claimed := tu.DeepCopy()
 			claimed.Status.Phase = tupprv1alpha1.JobPhaseHealthChecking
 			return cl.Status().Update(ctx, claimed)
@@ -341,7 +342,7 @@ func TestClaim_OnlyOneOfTwoConcurrentUpgradesClaims(t *testing.T) {
 	}()
 	go func() {
 		defer wg.Done()
-		blocked[1], _, errs[1] = Claim(ctx, reader, testNamespace, k8sUpgradeName, UpgradeTypeKubernetes, ku.Status.Phase, func() error {
+		blocked[1], _, errs[1] = Claim(ctx, reader, testNamespace, ku, UpgradeTypeKubernetes, ku.Status.Phase, func() error {
 			claimed := ku.DeepCopy()
 			claimed.Status.Phase = tupprv1alpha1.JobPhaseHealthChecking
 			return cl.Status().Update(ctx, claimed)
@@ -360,48 +361,55 @@ func TestClaim_OnlyOneOfTwoConcurrentUpgradesClaims(t *testing.T) {
 }
 
 func TestIsAnotherUpgradeActive_RunningJobs(t *testing.T) {
-	const talosKind, k8sKind = "TalosUpgrade", "KubernetesUpgrade"
-	succeeded := batchv1.JobStatus{Succeeded: 1}
+	const currentUID, otherUID = types.UID("current"), types.UID("other")
+	ownedBy := func(kind, name string, uid types.UID) *metav1.OwnerReference {
+		return metav1.NewControllerRef(&metav1.ObjectMeta{Name: name, UID: uid}, tupprv1alpha1.GroupVersion.WithKind(kind))
+	}
+	kubernetesOwner := ownedBy("KubernetesUpgrade", k8sUpgradeName, otherUID)
+	deletedFor := func(age time.Duration) func(*batchv1.Job) {
+		return func(job *batchv1.Job) {
+			job.DeletionTimestamp = &metav1.Time{Time: time.Now().Add(-age)}
+			job.Finalizers = []string{metav1.FinalizerDeleteDependents}
+		}
+	}
 	tests := []struct {
 		name        string
 		currentType string
-		ownerKind   string
-		ownerName   string
-		namespace   string
-		status      batchv1.JobStatus
+		owner       *metav1.OwnerReference
+		modify      func(*batchv1.Job)
 		want        string
 	}{
-		{name: "Talos waits for a suspended KubernetesUpgrade's Job", currentType: UpgradeTypeTalos, ownerKind: k8sKind, ownerName: k8sUpgradeName, want: "KubernetesUpgrade 'k8s-upgrade'"},
-		{name: "Talos waits for another plan's Job", currentType: UpgradeTypeTalos, ownerKind: talosKind, ownerName: talosWorkerWestName, want: "TalosUpgrade 'talos-worker-west'"},
-		{name: "Kubernetes waits for a TalosUpgrade's Job", currentType: UpgradeTypeKubernetes, ownerKind: talosKind, ownerName: talosUpgradeName, want: "TalosUpgrade 'talos-upgrade'"},
-		{name: "Talos ignores its own Job", currentType: UpgradeTypeTalos, ownerKind: talosKind, ownerName: talosUpgradeName},
-		{name: "Kubernetes ignores its own Job", currentType: UpgradeTypeKubernetes, ownerKind: k8sKind, ownerName: k8sUpgradeName},
-		{name: "a finished Job does not block", currentType: UpgradeTypeTalos, ownerKind: k8sKind, ownerName: k8sUpgradeName, status: succeeded},
-		{name: "a Job in another namespace does not block", currentType: UpgradeTypeTalos, ownerKind: k8sKind, ownerName: k8sUpgradeName, namespace: "elsewhere"},
+		{name: "Talos waits for a suspended KubernetesUpgrade's Job", currentType: UpgradeTypeTalos, owner: kubernetesOwner, want: "KubernetesUpgrade 'k8s-upgrade'"},
+		{name: "Talos waits for another plan's Job", currentType: UpgradeTypeTalos, owner: ownedBy("TalosUpgrade", talosWorkerWestName, otherUID), want: "TalosUpgrade 'talos-worker-west'"},
+		{name: "Kubernetes waits for a TalosUpgrade's Job", currentType: UpgradeTypeKubernetes, owner: ownedBy("TalosUpgrade", talosUpgradeName, otherUID), want: "TalosUpgrade 'talos-upgrade'"},
+		{name: "a recreated upgrade waits for the Job of its deleted namesake", currentType: UpgradeTypeTalos, owner: ownedBy("TalosUpgrade", talosUpgradeName, otherUID), want: "TalosUpgrade 'talos-upgrade'"},
+		{name: "an upgrade ignores its own Job", currentType: UpgradeTypeTalos, owner: ownedBy("TalosUpgrade", talosUpgradeName, currentUID)},
+		{name: "a finished Job does not block", currentType: UpgradeTypeTalos, owner: kubernetesOwner, modify: func(job *batchv1.Job) { job.Status.Succeeded = 1 }},
+		{name: "a deleted Job blocks while it stops", currentType: UpgradeTypeTalos, owner: kubernetesOwner, modify: deletedFor(time.Second), want: "KubernetesUpgrade 'k8s-upgrade'"},
+		{name: "a deleted Job that does not stop does not block", currentType: UpgradeTypeTalos, owner: kubernetesOwner, modify: deletedFor(jobs.StopTimeout)},
+		{name: "a Job in another namespace does not block", currentType: UpgradeTypeTalos, owner: kubernetesOwner, modify: func(job *batchv1.Job) { job.Namespace = "elsewhere" }},
+		{name: "a Job of a CronJob does not block", currentType: UpgradeTypeTalos, owner: metav1.NewControllerRef(&metav1.ObjectMeta{Name: "backup", UID: otherUID}, batchv1.SchemeGroupVersion.WithKind("CronJob"))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			namespace := tt.namespace
-			if namespace == "" {
-				namespace = testNamespace
-			}
-			isController := true
 			job := &batchv1.Job{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:            "job",
-					Namespace:       namespace,
+					Namespace:       testNamespace,
 					Labels:          map[string]string{jobs.AppPartOfLabelKey: jobs.AppPartOfTuppr},
-					OwnerReferences: []metav1.OwnerReference{{Kind: tt.ownerKind, Name: tt.ownerName, UID: "uid", Controller: &isController}},
+					OwnerReferences: []metav1.OwnerReference{*tt.owner},
 				},
-				Status: tt.status,
 			}
-			currentName := talosUpgradeName
+			if tt.modify != nil {
+				tt.modify(job)
+			}
+			current := &metav1.ObjectMeta{Name: talosUpgradeName, UID: currentUID}
 			if tt.currentType == UpgradeTypeKubernetes {
-				currentName = k8sUpgradeName
+				current.Name = k8sUpgradeName
 			}
 			cl := fake.NewClientBuilder().WithScheme(newTestScheme()).WithObjects(job).Build()
 
-			blocked, message, err := IsAnotherUpgradeActive(context.Background(), cl, testNamespace, currentName, tt.currentType)
+			blocked, message, err := IsAnotherUpgradeActive(context.Background(), cl, testNamespace, current, tt.currentType)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

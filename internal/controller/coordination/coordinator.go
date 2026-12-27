@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/home-operations/tuppr/api/v1alpha1"
@@ -38,11 +40,11 @@ var claimMu sync.Mutex
 // so two upgrades cannot both pass. reader must not be a cache: a cached read
 // can miss the phase a Claim wrote a moment ago, the caller's own included,
 // which is why cachedPhase is compared with the current phase.
-func Claim(ctx context.Context, reader client.Reader, jobNamespace, currentUpgradeName, currentUpgradeType string, cachedPhase v1alpha1.JobPhase, claim func() error) (bool, string, error) {
+func Claim(ctx context.Context, reader client.Reader, jobNamespace string, current metav1.Object, currentUpgradeType string, cachedPhase v1alpha1.JobPhase, claim func() error) (bool, string, error) {
 	claimMu.Lock()
 	defer claimMu.Unlock()
 
-	phase, err := currentPhase(ctx, reader, currentUpgradeName, currentUpgradeType)
+	phase, err := currentPhase(ctx, reader, current.GetName(), currentUpgradeType)
 	if err != nil {
 		return false, "", err
 	}
@@ -53,7 +55,7 @@ func Claim(ctx context.Context, reader client.Reader, jobNamespace, currentUpgra
 		return false, "", ErrStalePhase
 	}
 
-	blocked, message, err := IsAnotherUpgradeActive(ctx, reader, jobNamespace, currentUpgradeName, currentUpgradeType)
+	blocked, message, err := IsAnotherUpgradeActive(ctx, reader, jobNamespace, current, currentUpgradeType)
 	if err != nil || blocked {
 		return blocked, message, err
 	}
@@ -83,16 +85,14 @@ func currentPhase(ctx context.Context, reader client.Reader, name, upgradeType s
 // IsAnotherUpgradeActive reports whether the caller must wait for another
 // upgrade, because of its phase or because one of its Jobs in jobNamespace is
 // still running.
-func IsAnotherUpgradeActive(ctx context.Context, c client.Reader, jobNamespace, currentUpgradeName, currentUpgradeType string) (bool, string, error) {
+func IsAnotherUpgradeActive(ctx context.Context, c client.Reader, jobNamespace string, current metav1.Object, currentUpgradeType string) (bool, string, error) {
 	var blocked bool
-	var message, kind string
+	var message string
 	var err error
 	switch currentUpgradeType {
 	case UpgradeTypeTalos:
-		kind = "TalosUpgrade"
-		blocked, message, err = isTalosUpgradeBlocking(ctx, c, currentUpgradeName)
+		blocked, message, err = isTalosUpgradeBlocking(ctx, c, current.GetName())
 	case UpgradeTypeKubernetes:
-		kind = "KubernetesUpgrade"
 		blocked, message, err = isKubernetesUpgradeBlocking(ctx, c)
 	default:
 		return false, "", nil
@@ -100,13 +100,14 @@ func IsAnotherUpgradeActive(ctx context.Context, c client.Reader, jobNamespace, 
 	if err != nil || blocked {
 		return blocked, message, err
 	}
-	return isJobBlocking(ctx, c, jobNamespace, kind, currentUpgradeName)
+	return isJobBlocking(ctx, c, jobNamespace, current.GetUID())
 }
 
 // isJobBlocking checks for a running Job of another upgrade. The phase does not
 // show every one of them: a suspended run, for example, is Pending while the
-// Job it started goes on.
-func isJobBlocking(ctx context.Context, c client.Reader, namespace, currentKind, currentUpgradeName string) (bool, string, error) {
+// Job it started goes on. A Job that is stuck on a node that has gone down does
+// not hold up other upgrades once it is deleted.
+func isJobBlocking(ctx context.Context, c client.Reader, namespace string, currentUID types.UID) (bool, string, error) {
 	jobList := &batchv1.JobList{}
 	if err := c.List(ctx, jobList,
 		client.InNamespace(namespace),
@@ -118,7 +119,10 @@ func isJobBlocking(ctx context.Context, c client.Reader, namespace, currentKind,
 	for i := range jobList.Items {
 		job := &jobList.Items[i]
 		owner := metav1.GetControllerOf(job)
-		if owner == nil || jobs.IsTerminal(job) || (owner.Kind == currentKind && owner.Name == currentUpgradeName) {
+		if owner == nil || owner.APIVersion != v1alpha1.GroupVersion.String() || owner.UID == currentUID {
+			continue
+		}
+		if jobs.IsTerminal(job) || jobs.IsStuck(job, time.Now()) {
 			continue
 		}
 		return true, fmt.Sprintf("Waiting for a running Job of %s '%s' to finish", owner.Kind, owner.Name), nil

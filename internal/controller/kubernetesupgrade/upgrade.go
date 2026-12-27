@@ -241,7 +241,7 @@ func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, kubernetesUpgra
 func (r *Reconciler) checkCoordination(ctx context.Context, kubernetesUpgrade *tupprv1alpha1.KubernetesUpgrade) (ctrl.Result, bool) {
 	logger := log.FromContext(ctx)
 
-	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, r.ControllerNamespace, kubernetesUpgrade.Name, coordination.UpgradeTypeKubernetes)
+	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, r.ControllerNamespace, kubernetesUpgrade, coordination.UpgradeTypeKubernetes)
 	if err != nil {
 		return r.reportReconcileError(ctx, kubernetesUpgrade, upgradeaudit.ReasonCheckCoordination, "check for other active upgrades", time.Minute, err), true
 	}
@@ -267,7 +267,7 @@ func (r *Reconciler) claimTurn(ctx context.Context, kubernetesUpgrade *tupprv1al
 	if reader == nil {
 		reader = r.Client
 	}
-	blocked, message, err := coordination.Claim(ctx, reader, r.ControllerNamespace, kubernetesUpgrade.Name, coordination.UpgradeTypeKubernetes, kubernetesUpgrade.Status.Phase, func() error {
+	blocked, message, err := coordination.Claim(ctx, reader, r.ControllerNamespace, kubernetesUpgrade, coordination.UpgradeTypeKubernetes, kubernetesUpgrade.Status.Phase, func() error {
 		return r.setPhase(ctx, kubernetesUpgrade, tupprv1alpha1.JobPhaseHealthChecking, "", healthChecksRunningMessage)
 	})
 	switch {

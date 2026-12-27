@@ -1786,15 +1786,24 @@ func TestK8sReconcile_WaitsForJobOfParkedTalosUpgrade(t *testing.T) {
 		},
 		Status: batchv1.JobStatus{Active: 1},
 	}
-	cl := fake.NewClientBuilder().WithScheme(scheme).
-		WithObjects(ku, tu, job).WithStatusSubresource(ku, tu).Build()
-	r := newK8sReconciler(cl, &mockVersionGetter{}, &mockTalosClient{}, &mockHealthChecker{})
+	node := newControllerNodeWithVersion(fakeCrtl, testNodeIP, testV1330)
+	for name, cached := range map[string][]client.Object{
+		"cached":               {ku, tu, node, job},
+		"not yet in the cache": {ku, tu, node},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(cached...).WithStatusSubresource(ku, tu).Build()
+			r := newK8sReconciler(cl, &mockVersionGetter{version: testV1330},
+				&mockTalosClient{nodeVersions: map[string]string{testNodeIP: testV1330}}, &mockHealthChecker{})
+			r.APIReader = fake.NewClientBuilder().WithScheme(scheme).WithObjects(ku, tu, job).Build()
 
-	reconcileK8s(t, r, "test-upgrade")
+			reconcileK8s(t, r, "test-upgrade")
 
-	updated := getK8sUpgrade(t, cl, "test-upgrade")
-	if cond := findK8sCondition(updated.Status.Conditions, tupprv1alpha1.ConditionTypeProgressing); cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
-		t.Fatalf("expected Reason=%s, got %s %q", upgradeaudit.ReasonWaitingForOtherUpgrade, updated.Status.Phase, updated.Status.Message)
+			updated := getK8sUpgrade(t, cl, "test-upgrade")
+			if cond := findK8sCondition(updated.Status.Conditions, tupprv1alpha1.ConditionTypeProgressing); cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
+				t.Fatalf("expected Reason=%s, got %s %q", upgradeaudit.ReasonWaitingForOtherUpgrade, updated.Status.Phase, updated.Status.Message)
+			}
+		})
 	}
 }
 
