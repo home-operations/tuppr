@@ -509,7 +509,7 @@ func TestK8sReconcile_DoesNotFlickerWhileBlockedByCoordination(t *testing.T) {
 	}
 }
 
-func findK8sCondition(conditions []metav1.Condition, condType string) *metav1.Condition {
+func findK8sCondition(conditions []metav1.Condition, condType string) *metav1.Condition { //nolint:unparam
 	for i := range conditions {
 		if conditions[i].Type == condType {
 			return &conditions[i]
@@ -1770,6 +1770,34 @@ func TestNodeToKubernetesUpgrades_EmptyWhenNoneCompleted(t *testing.T) {
 	}
 }
 
+func TestK8sReconcile_WaitsForJobOfParkedTalosUpgrade(t *testing.T) {
+	scheme := newTestScheme()
+	ku := newKubernetesUpgrade("test-upgrade", withK8sFinalizer, withK8sPhase(tupprv1alpha1.JobPhasePending))
+	tu := &tupprv1alpha1.TalosUpgrade{
+		ObjectMeta: metav1.ObjectMeta{Name: "workers", UID: "tu-uid"},
+		Status:     tupprv1alpha1.TalosUpgradeStatus{Phase: tupprv1alpha1.JobPhaseMaintenanceWindow},
+	}
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "workers-job",
+			Namespace:       testNamespace,
+			Labels:          map[string]string{appPartOfLabelKey: appPartOfTuppr},
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(tu, tupprv1alpha1.GroupVersion.WithKind("TalosUpgrade"))},
+		},
+		Status: batchv1.JobStatus{Active: 1},
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(ku, tu, job).WithStatusSubresource(ku, tu).Build()
+	r := newK8sReconciler(cl, &mockVersionGetter{}, &mockTalosClient{}, &mockHealthChecker{})
+
+	reconcileK8s(t, r, "test-upgrade")
+
+	updated := getK8sUpgrade(t, cl, "test-upgrade")
+	if cond := findK8sCondition(updated.Status.Conditions, tupprv1alpha1.ConditionTypeProgressing); cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
+		t.Fatalf("expected Reason=%s, got %s %q", upgradeaudit.ReasonWaitingForOtherUpgrade, updated.Status.Phase, updated.Status.Message)
+	}
+}
+
 func TestK8sReconcile_ReportsReconcileErrorInStatus(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -1783,7 +1811,8 @@ func TestK8sReconcile_ReportsReconcileErrorInStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			scheme := newTestScheme()
-			ku := newKubernetesUpgrade("test-upgrade", withK8sFinalizer, withK8sPhase(tupprv1alpha1.JobPhasePending))
+			// An active phase, because the coordination check lists Jobs too.
+			ku := newKubernetesUpgrade("test-upgrade", withK8sFinalizer, withK8sPhase(tupprv1alpha1.JobPhaseHealthChecking))
 			target := fmt.Sprintf("%T", tt.failList)
 			cl := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(ku).WithStatusSubresource(ku).

@@ -3172,6 +3172,38 @@ func TestTalosReconcile_ReportsSchematicMismatchInStatus(t *testing.T) {
 	}
 }
 
+func TestTalosReconcile_WaitsForJobOfSuspendedKubernetesUpgrade(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName, withFinalizer, withPhase(tupprv1alpha1.JobPhasePending))
+	ku := &tupprv1alpha1.KubernetesUpgrade{
+		ObjectMeta: metav1.ObjectMeta{Name: "suspended-upgrade", UID: "ku-uid"},
+		Status:     tupprv1alpha1.KubernetesUpgradeStatus{Phase: tupprv1alpha1.JobPhasePending},
+	}
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            "suspended-upgrade-job",
+			Namespace:       testNamespace,
+			Labels:          map[string]string{appPartOfLabelKey: appPartOfTuppr},
+			OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(ku, tupprv1alpha1.GroupVersion.WithKind("KubernetesUpgrade"))},
+		},
+		Status: batchv1.JobStatus{Active: 1},
+	}
+	tc := &mockTalosClient{
+		nodeVersions:  map[string]string{testNodeIP1: testV110Talos},
+		installImages: map[string]string{testNodeIP1: testFactoryInstaller},
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu, ku, job, newNode(fakeNodeA, testNodeIP1)).WithStatusSubresource(tu, ku).Build()
+	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+
+	reconcileTalos(t, r, testUpgradeName)
+
+	updated := getTalosUpgrade(t, cl, testUpgradeName)
+	if cond := findProgressing(updated.Status.Conditions); cond == nil || cond.Reason != upgradeaudit.ReasonWaitingForOtherUpgrade {
+		t.Fatalf("expected Reason=%s, got %s %q", upgradeaudit.ReasonWaitingForOtherUpgrade, updated.Status.Phase, updated.Status.Message)
+	}
+}
+
 func TestTalosReconcile_ReportsReconcileErrorInStatus(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -3185,7 +3217,8 @@ func TestTalosReconcile_ReportsReconcileErrorInStatus(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			scheme := newTestScheme()
-			tu := newTalosUpgrade(testUpgradeName, withFinalizer, withPhase(tupprv1alpha1.JobPhasePending))
+			// An active phase, because the coordination check lists Jobs too.
+			tu := newTalosUpgrade(testUpgradeName, withFinalizer, withPhase(tupprv1alpha1.JobPhaseHealthChecking))
 			target := fmt.Sprintf("%T", tt.failList)
 			cl := fake.NewClientBuilder().WithScheme(scheme).
 				WithObjects(tu).WithStatusSubresource(tu).

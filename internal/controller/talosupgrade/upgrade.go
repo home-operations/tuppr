@@ -295,7 +295,7 @@ func (r *Reconciler) checkMaintenanceWindow(ctx context.Context, talosUpgrade *t
 func (r *Reconciler) checkCoordination(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) (ctrl.Result, bool) {
 	logger := log.FromContext(ctx)
 
-	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, talosUpgrade.Name, coordination.UpgradeTypeTalos)
+	blocked, message, err := coordination.IsAnotherUpgradeActive(ctx, r.Client, r.ControllerNamespace, talosUpgrade.Name, coordination.UpgradeTypeTalos)
 	if err != nil {
 		return r.reportReconcileError(ctx, talosUpgrade, upgradeaudit.ReasonCheckCoordination, "check for other active upgrades", time.Minute, err), true
 	}
@@ -321,7 +321,7 @@ func (r *Reconciler) claimTurn(ctx context.Context, talosUpgrade *tupprv1alpha1.
 	if reader == nil {
 		reader = r.Client
 	}
-	blocked, message, err := coordination.Claim(ctx, reader, talosUpgrade.Name, coordination.UpgradeTypeTalos, talosUpgrade.Status.Phase, func() error {
+	blocked, message, err := coordination.Claim(ctx, reader, r.ControllerNamespace, talosUpgrade.Name, coordination.UpgradeTypeTalos, talosUpgrade.Status.Phase, func() error {
 		return r.setPhase(ctx, talosUpgrade, tupprv1alpha1.JobPhaseHealthChecking, healthChecksRunningMessage)
 	})
 	switch {

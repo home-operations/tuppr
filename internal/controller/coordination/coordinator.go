@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"sync"
 
+	batchv1 "k8s.io/api/batch/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/home-operations/tuppr/api/v1alpha1"
+	"github.com/home-operations/tuppr/internal/controller/jobs"
 )
 
 const (
@@ -35,7 +38,7 @@ var claimMu sync.Mutex
 // so two upgrades cannot both pass. reader must not be a cache: a cached read
 // can miss the phase a Claim wrote a moment ago, the caller's own included,
 // which is why cachedPhase is compared with the current phase.
-func Claim(ctx context.Context, reader client.Reader, currentUpgradeName, currentUpgradeType string, cachedPhase v1alpha1.JobPhase, claim func() error) (bool, string, error) {
+func Claim(ctx context.Context, reader client.Reader, jobNamespace, currentUpgradeName, currentUpgradeType string, cachedPhase v1alpha1.JobPhase, claim func() error) (bool, string, error) {
 	claimMu.Lock()
 	defer claimMu.Unlock()
 
@@ -50,7 +53,7 @@ func Claim(ctx context.Context, reader client.Reader, currentUpgradeName, curren
 		return false, "", ErrStalePhase
 	}
 
-	blocked, message, err := IsAnotherUpgradeActive(ctx, reader, currentUpgradeName, currentUpgradeType)
+	blocked, message, err := IsAnotherUpgradeActive(ctx, reader, jobNamespace, currentUpgradeName, currentUpgradeType)
 	if err != nil || blocked {
 		return blocked, message, err
 	}
@@ -77,15 +80,51 @@ func currentPhase(ctx context.Context, reader client.Reader, name, upgradeType s
 	}
 }
 
-func IsAnotherUpgradeActive(ctx context.Context, c client.Reader, currentUpgradeName string, currentUpgradeType string) (bool, string, error) {
+// IsAnotherUpgradeActive reports whether the caller must wait for another
+// upgrade, because of its phase or because one of its Jobs in jobNamespace is
+// still running.
+func IsAnotherUpgradeActive(ctx context.Context, c client.Reader, jobNamespace, currentUpgradeName, currentUpgradeType string) (bool, string, error) {
+	var blocked bool
+	var message, kind string
+	var err error
 	switch currentUpgradeType {
 	case UpgradeTypeTalos:
-		return isTalosUpgradeBlocking(ctx, c, currentUpgradeName)
+		kind = "TalosUpgrade"
+		blocked, message, err = isTalosUpgradeBlocking(ctx, c, currentUpgradeName)
 	case UpgradeTypeKubernetes:
-		return isKubernetesUpgradeBlocking(ctx, c)
+		kind = "KubernetesUpgrade"
+		blocked, message, err = isKubernetesUpgradeBlocking(ctx, c)
 	default:
 		return false, "", nil
 	}
+	if err != nil || blocked {
+		return blocked, message, err
+	}
+	return isJobBlocking(ctx, c, jobNamespace, kind, currentUpgradeName)
+}
+
+// isJobBlocking checks for a running Job of another upgrade. The phase does not
+// show every one of them: a suspended run, for example, is Pending while the
+// Job it started goes on.
+func isJobBlocking(ctx context.Context, c client.Reader, namespace, currentKind, currentUpgradeName string) (bool, string, error) {
+	jobList := &batchv1.JobList{}
+	if err := c.List(ctx, jobList,
+		client.InNamespace(namespace),
+		client.MatchingLabels{jobs.AppPartOfLabelKey: jobs.AppPartOfTuppr},
+	); err != nil {
+		return false, "", fmt.Errorf("failed to list upgrade jobs: %w", err)
+	}
+
+	for i := range jobList.Items {
+		job := &jobList.Items[i]
+		owner := metav1.GetControllerOf(job)
+		if owner == nil || jobs.IsTerminal(job) || (owner.Kind == currentKind && owner.Name == currentUpgradeName) {
+			continue
+		}
+		return true, fmt.Sprintf("Waiting for a running Job of %s '%s' to finish", owner.Kind, owner.Name), nil
+	}
+
+	return false, "", nil
 }
 
 // isTalosUpgradeBlocking checks if a Talos upgrade can proceed.
