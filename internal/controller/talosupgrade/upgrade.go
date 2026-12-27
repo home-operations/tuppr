@@ -444,6 +444,8 @@ func (r *Reconciler) processNextBatch(ctx context.Context, talosUpgrade *tupprv1
 		}
 		var drainedNodes []string
 		for _, ni := range batch {
+			// Per node: the drains of a large batch can together outlast one lease.
+			r.holdAlertSilences(ctx, talosUpgrade)
 			logger.Info("Draining node before upgrade", "node", ni.nodeName)
 			if err := r.drainNode(ctx, ni.nodeName, talosUpgrade.Spec.Drain); err != nil {
 				logger.Error(err, "Failed to drain node, rolling back already-drained nodes in batch", "node", ni.nodeName)
@@ -464,6 +466,9 @@ func (r *Reconciler) processNextBatch(ctx context.Context, talosUpgrade *tupprv1
 			logger.V(1).Info("Node drained successfully", "node", ni.nodeName)
 		}
 	}
+
+	// talosctl drains the node in the Job when tuppr did not.
+	r.holdAlertSilences(ctx, talosUpgrade)
 
 	// Create jobs for all nodes in batch
 	for _, ni := range batch {

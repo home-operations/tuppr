@@ -44,12 +44,13 @@ const (
 // to the silences lapsing within their TTL.
 //
 // Lifecycle: a hold starts once the run leaves its initial health check
-// (alerts stay live while the cluster is still being verified). While it
-// lasts, every reconcile re-extends each silence, or creates one whose
-// creation failed so far; it lasts through the inter-batch health checks and
-// the Pending handoffs between the run's steps. The silences are expired down
-// to a short tail when the run parks (a Pending wait, MaintenanceWindow), is
-// suspended, or reaches a terminal phase.
+// (alerts stay live while the cluster is still being verified); the batch
+// start calls holdAlertSilences itself, because the drain comes before the
+// next sync. While it lasts, every reconcile re-extends each silence, or
+// creates one whose creation failed so far; it lasts through the inter-batch
+// health checks and the Pending handoffs between the run's steps. The silences
+// are expired down to a short tail when the run parks (a Pending wait,
+// MaintenanceWindow), is suspended, or reaches a terminal phase.
 func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade, suspended bool) {
 	specs := talosUpgrade.Spec.Silences
 
@@ -68,25 +69,37 @@ func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv
 		return
 	}
 
-	amCtx, cancel := context.WithTimeout(ctx, silenceSyncTimeout)
-	defer cancel()
-
 	phase := talosUpgrade.Status.Phase
 	// An unobserved spec edit restarts the run later in this reconcile.
 	restarting := talosUpgrade.Status.ObservedGeneration < talosUpgrade.Generation
 	held := len(specs) > 0 && !suspended && !restarting && (phase.IsActive() || isRunHandoff(talosUpgrade))
 	if !held {
+		amCtx, cancel := context.WithTimeout(ctx, silenceSyncTimeout)
+		defer cancel()
 		r.expireSilences(ctx, amCtx, talosUpgrade)
 		return
 	}
 
-	ids := talosUpgrade.Status.AlertSilenceIDs
 	// A hold starts only once the run has left its initial health check; alerts
 	// should stay live while the cluster is still being verified.
-	if len(ids) == 0 && !phase.IsInFlight() {
+	if len(talosUpgrade.Status.AlertSilenceIDs) == 0 && !phase.IsInFlight() {
+		return
+	}
+	r.holdAlertSilences(ctx, talosUpgrade)
+}
+
+// holdAlertSilences creates or extends every silence whatever the phase says.
+// Call it right before a step that disrupts nodes.
+func (r *Reconciler) holdAlertSilences(ctx context.Context, talosUpgrade *tupprv1alpha1.TalosUpgrade) {
+	specs := talosUpgrade.Spec.Silences
+	if r.Silencer == nil || len(specs) == 0 {
 		return
 	}
 
+	amCtx, cancel := context.WithTimeout(ctx, silenceSyncTimeout)
+	defer cancel()
+
+	ids := talosUpgrade.Status.AlertSilenceIDs
 	newIDs := make([]string, len(specs))
 	copy(newIDs, ids)
 
@@ -158,18 +171,24 @@ func (r *Reconciler) syncAlertSilences(ctx context.Context, talosUpgrade *tupprv
 
 // isRunHandoff reports whether the run sits in the Pending it passes through
 // between two of its steps (pre-hooks to the first batch, one batch to the
-// next). A park pins its own Progressing reason, and a restarted run has no
-// progress yet.
+// next), or retries a Job it could not create: that batch may be drained
+// already, and a hold that starts over on every retry would never reach
+// maxDuration. A park pins its own Progressing reason, and a restarted run has
+// no progress yet.
 func isRunHandoff(talosUpgrade *tupprv1alpha1.TalosUpgrade) bool {
 	status := &talosUpgrade.Status
 	if status.Phase != tupprv1alpha1.JobPhasePending {
 		return false
 	}
-	if status.PreHookIndex == 0 && len(status.CompletedNodes) == 0 {
+	progressing := meta.FindStatusCondition(status.Conditions, tupprv1alpha1.ConditionTypeProgressing)
+	if progressing == nil {
 		return false
 	}
-	progressing := meta.FindStatusCondition(status.Conditions, tupprv1alpha1.ConditionTypeProgressing)
-	return progressing != nil && progressing.Reason == upgradeaudit.ReasonPending
+	if progressing.Reason == upgradeaudit.ReasonCreateJob {
+		return true
+	}
+	return progressing.Reason == upgradeaudit.ReasonPending &&
+		(status.PreHookIndex > 0 || len(status.CompletedNodes) > 0)
 }
 
 // expireSilences releases every held silence and clears them from status. The

@@ -8,9 +8,13 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/tools/record"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	tupprv1alpha1 "github.com/home-operations/tuppr/api/v1alpha1"
 	"github.com/home-operations/tuppr/internal/alerting"
@@ -253,6 +257,11 @@ func TestSyncAlertSilences_Pending(t *testing.T) {
 			reason: upgradeaudit.ReasonNodeUnreachable,
 		},
 		{
+			name:     "retry of a Job that could not be created keeps the hold",
+			reason:   upgradeaudit.ReasonCreateJob,
+			wantHeld: true,
+		},
+		{
 			name: "no run progress releases the hold",
 		},
 		{
@@ -406,5 +415,136 @@ func TestSyncAlertSilences_NoSilencesSpecExpiresLeftover(t *testing.T) {
 
 	if silencer.expireCalls != 1 {
 		t.Fatalf("expected leftover silence expired, got %d calls", silencer.expireCalls)
+	}
+}
+
+// orderSilencer records the state of the batch at each Ensure call.
+type orderSilencer struct {
+	mockSilencer
+	client client.Client
+	states []batchState
+}
+
+type batchState struct {
+	cordoned, jobs int
+}
+
+func readBatchState(ctx context.Context, cl client.Client) (batchState, error) {
+	nodes, jobs := &corev1.NodeList{}, &batchv1.JobList{}
+	if err := errors.Join(cl.List(ctx, nodes), cl.List(ctx, jobs)); err != nil {
+		return batchState{}, err
+	}
+	state := batchState{jobs: len(jobs.Items)}
+	for i := range nodes.Items {
+		if nodes.Items[i].Spec.Unschedulable {
+			state.cordoned++
+		}
+	}
+	return state, nil
+}
+
+func (o *orderSilencer) Ensure(ctx context.Context, id string, matchers []alerting.Matcher, ttl time.Duration, createdBy, comment string) (string, error) {
+	state, err := readBatchState(ctx, o.client)
+	if err != nil {
+		return "", err
+	}
+	o.states = append(o.states, state)
+	return o.mockSilencer.Ensure(ctx, id, matchers, ttl, createdBy, comment)
+}
+
+// A batch drains and starts its Jobs inside one reconcile, so the silence must
+// exist before the first disruption and be checked again before each drain.
+func TestTalosReconcile_SilencesHeldBeforeBatchDisruption(t *testing.T) {
+	freshRun := []func(*tupprv1alpha1.TalosUpgrade){withPhase(tupprv1alpha1.JobPhasePending)}
+	resumedRun := []func(*tupprv1alpha1.TalosUpgrade){withPhase(tupprv1alpha1.JobPhaseMaintenanceWindow), withCompletedNodes(fakeNodeA)}
+	tupprDrains := []batchState{{cordoned: 0}, {cordoned: 1}, {cordoned: 2}}
+	tests := []struct {
+		name        string
+		opts        []func(*tupprv1alpha1.TalosUpgrade)
+		tupprDrains bool
+		want        []batchState
+	}{
+		{name: "run without pre-hooks, tuppr drains", opts: freshRun, tupprDrains: true, want: tupprDrains},
+		{name: "resume after a park, tuppr drains", opts: resumedRun, tupprDrains: true, want: tupprDrains},
+		{name: "run without pre-hooks, talosctl drains", opts: freshRun, want: []batchState{{}}},
+		{name: "resume after a park, talosctl drains", opts: resumedRun, want: []batchState{{}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			scheme := newTestScheme()
+			tu := newTalosUpgrade(testUpgradeName, append(tt.opts, withFinalizer, withSilences, withParallelism(2))...)
+			tu.Spec.Policy.WaitForVolumeDetach = tt.tupprDrains
+			tc := &mockTalosClient{
+				nodeVersions:  map[string]string{testNodeIP1: fakeTalosVersion, testNodeIP2: testV110Talos, testNodeIP3: testV110Talos},
+				installImages: map[string]string{testNodeIP2: testFactoryInstaller, testNodeIP3: testFactoryInstaller},
+			}
+			cl := fake.NewClientBuilder().WithScheme(scheme).
+				WithObjects(tu, newNode(fakeNodeA, testNodeIP1), newNode(fakeNodeB, testNodeIP2), newNode(fakeNodeC, testNodeIP3)).
+				WithStatusSubresource(tu).
+				WithIndex(&corev1.Pod{}, "spec.nodeName", func(obj client.Object) []string {
+					return []string{obj.(*corev1.Pod).Spec.NodeName}
+				}).Build()
+			r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+			silencer := &orderSilencer{client: cl, mockSilencer: mockSilencer{returnIDs: []string{testSilenceID}}}
+			r.Silencer = silencer
+
+			reconcileTalos(t, r, testUpgradeName)
+
+			if !slices.Equal(silencer.states, tt.want) {
+				t.Fatalf("expected batch states %+v at the Ensure calls, got %+v", tt.want, silencer.states)
+			}
+			if silencer.ensureIDs[0] != "" || slices.ContainsFunc(silencer.ensureIDs[1:], func(id string) bool { return id != testSilenceID }) {
+				t.Fatalf("expected one silence created and then kept, got Ensure calls for %q", silencer.ensureIDs)
+			}
+			final, err := readBatchState(context.Background(), cl)
+			if err != nil {
+				t.Fatalf("read batch state: %v", err)
+			}
+			if want := (batchState{cordoned: tt.want[len(tt.want)-1].cordoned, jobs: 2}); final != want {
+				t.Fatalf("expected %+v after the pass, got %+v", want, final)
+			}
+			if ids := getTalosUpgrade(t, cl, testUpgradeName).Status.AlertSilenceIDs; !slices.Equal(ids, []string{testSilenceID}) {
+				t.Fatalf("expected the silence ID in status, got %v", ids)
+			}
+		})
+	}
+}
+
+// Every retry of a rejected Job drains again. The hold must survive the
+// retries: a new one each time would never reach maxDuration.
+func TestTalosReconcile_RejectedJobKeepsOneSilence(t *testing.T) {
+	scheme := newTestScheme()
+	tu := newTalosUpgrade(testUpgradeName, withFinalizer, withSilences, withPhase(tupprv1alpha1.JobPhasePending))
+	tc := &mockTalosClient{
+		nodeVersions:  map[string]string{testNodeIP1: testV110Talos},
+		installImages: map[string]string{testNodeIP1: testFactoryInstaller},
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(tu, newNode(fakeNodeA, testNodeIP1)).WithStatusSubresource(tu).
+		WithInterceptorFuncs(interceptor.Funcs{
+			Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+				if _, isJob := obj.(*batchv1.Job); isJob {
+					return errors.New("exceeded quota")
+				}
+				return c.Create(ctx, obj, opts...)
+			},
+		}).Build()
+	r := newTalosReconciler(cl, scheme, tc, &mockHealthChecker{})
+	silencer := &mockSilencer{returnIDs: []string{testSilenceID}}
+	r.Silencer = silencer
+
+	reconcileTalos(t, r, testUpgradeName)
+	first := getTalosUpgrade(t, cl, testUpgradeName).Status
+	if first.Phase != tupprv1alpha1.JobPhasePending || first.AlertSilencesSince == nil {
+		t.Fatalf("expected Pending with a silence hold, got %s since %v", first.Phase, first.AlertSilencesSince)
+	}
+	reconcileTalos(t, r, testUpgradeName)
+
+	second := getTalosUpgrade(t, cl, testUpgradeName).Status
+	if silencer.expireCalls != 0 || !slices.Equal(second.AlertSilenceIDs, []string{testSilenceID}) {
+		t.Fatalf("expected %s kept, got %d Expire calls and IDs %v", testSilenceID, silencer.expireCalls, second.AlertSilenceIDs)
+	}
+	if !second.AlertSilencesSince.Equal(first.AlertSilencesSince) {
+		t.Fatalf("expected the hold to keep its start %v, got %v", first.AlertSilencesSince, second.AlertSilencesSince)
 	}
 }

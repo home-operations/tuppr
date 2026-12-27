@@ -499,9 +499,9 @@ within its TTL":
   a failed creation is retried on the following reconciles, up to
   `maxDuration`.
 - Run parked (`MaintenanceWindow`, or a `Pending` wait such as coordination or
-  an unreachable node) → lapses; re-established when the run resumes. A
-  cluster parked overnight should alert. The brief `Pending` between two
-  batches is not a park.
+  an unreachable node) → lapses; re-established when the run resumes, before
+  the next node drains. A cluster parked overnight should alert. The
+  brief `Pending` between two batches is not a park.
 - Suspending the CR (the `suspend` annotation) expires the silence immediately.
 
 Two details worth knowing:
