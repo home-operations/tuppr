@@ -35,6 +35,9 @@ kubectl annotate talosupgrade cluster tuppr.home-operations.com/suspend-
 kubectl annotate kubernetesupgrade kubernetes tuppr.home-operations.com/suspend-
 ```
 
+A suspended resource starts nothing new, but it does not stop an upgrade Job
+that already runs.
+
 ## Retry a failed upgrade
 
 `Failed` is terminal - the controller stops reconciling until you act. Three
