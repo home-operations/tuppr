@@ -203,7 +203,7 @@ jobs:
       - name: Create cluster
         id: cluster
         background: true
-        uses: home-operations/talosctl-cluster-action@579d7aa9201bf909cf48c9ee83b6df8546feceb0 # v0.2.3
+        uses: home-operations/talosctl-cluster-action@fe7c82d97fc211d75b249f0d09f20fe999997d35 # v0.2.4
         with:
           config: test/e2e-qemu/${{ matrix.leg }}.yaml
           cache: true
