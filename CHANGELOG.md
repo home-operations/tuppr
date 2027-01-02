@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.5.19](https://github.com/home-operations/tuppr/compare/0.5.18...0.5.19) (2027-01-02)
+
+
+### Miscellaneous Chores
+
+* **github-action:** update action home-operations/talosctl-cluster-action (v0.2.2 → v0.2.3) ([#880](https://github.com/home-operations/tuppr/issues/880)) ([2086852](https://github.com/home-operations/tuppr/commit/20868522f75e46710314b9bfc2fd9749a219f1e4))
+* **github-action:** update action home-operations/talosctl-cluster-action (v0.2.3 → v0.2.4) ([#883](https://github.com/home-operations/tuppr/issues/883)) ([b666ab6](https://github.com/home-operations/tuppr/commit/b666ab6f7a6249f70edba23c5567111a4d17185d))
+* **github-action:** update action jdx/mise-action (v5.7.0 → v5.7.1) ([#887](https://github.com/home-operations/tuppr/issues/887)) ([77e470d](https://github.com/home-operations/tuppr/commit/77e470d1511d8f0bb90a8bc1f66fe465d6c4c97e))
+* **github-action:** update action jdx/mise-action (v5.7.1 → v5.8.0) ([#895](https://github.com/home-operations/tuppr/issues/895)) ([03bd7c9](https://github.com/home-operations/tuppr/commit/03bd7c9036d585441df16ca66fb19615d7a72af6))
+* **github-action:** update action zizmorcore/zizmor-action (v0.9.2 → v0.10.0) ([#899](https://github.com/home-operations/tuppr/issues/899)) ([6ddd378](https://github.com/home-operations/tuppr/commit/6ddd378b7eef35afbd82332fb72aeef110172ecb))
+* **go:** update module github.com/onsi/ginkgo/v2 (v2.40.4 → v2.40.5) ([#881](https://github.com/home-operations/tuppr/issues/881)) ([998b4cd](https://github.com/home-operations/tuppr/commit/998b4cd8f2c1a23fef257f49ff3a422499365da0))
+* **go:** update module github.com/onsi/ginkgo/v2 (v2.40.5 → v2.41.0) ([#884](https://github.com/home-operations/tuppr/issues/884)) ([4fe2e3e](https://github.com/home-operations/tuppr/commit/4fe2e3e51e498911fe17dadd05d1edb329f18df8))
+* **go:** update module github.com/onsi/ginkgo/v2 (v2.41.0 → v2.41.1) ([#888](https://github.com/home-operations/tuppr/issues/888)) ([4e67f1e](https://github.com/home-operations/tuppr/commit/4e67f1e8277cf2b836c04037f118df3a6a98ff15))
+* **go:** update module github.com/onsi/ginkgo/v2 (v2.41.1 → v2.41.2) ([#897](https://github.com/home-operations/tuppr/issues/897)) ([7d6fe23](https://github.com/home-operations/tuppr/commit/7d6fe23687c351052c2c9991c66951a703991373))
+* **go:** update module github.com/unraid/apprise-go (v0.4.2 → v0.4.3) ([#890](https://github.com/home-operations/tuppr/issues/890)) ([2c79bb3](https://github.com/home-operations/tuppr/commit/2c79bb3bb46a74c3529d8d7248c66829a179514a))
+* **go:** update module k8s.io/utils (0fdc4ec → df350c7) ([#886](https://github.com/home-operations/tuppr/issues/886)) ([3a30401](https://github.com/home-operations/tuppr/commit/3a304012436b37c5480258d7151f532a55eb6359))
+* **mise:** update tool github:oxc-project/oxc (0.84.0 → 0.85.0) ([#893](https://github.com/home-operations/tuppr/issues/893)) ([4db27aa](https://github.com/home-operations/tuppr/commit/4db27aa89c488bd2766dfa2007142ee81712d301))
+* **mise:** update tool pnpm (12.30.1 → 12.31.0) ([#885](https://github.com/home-operations/tuppr/issues/885)) ([78acb34](https://github.com/home-operations/tuppr/commit/78acb34448a1a229039a3c99c6330f96103b2fc8))
+* **mise:** update tool zizmor (1.33.1 → 1.34.0) ([#900](https://github.com/home-operations/tuppr/issues/900)) ([4fc808f](https://github.com/home-operations/tuppr/commit/4fc808ffce3f9a4202631495638c251ccc42eb37))
+* **npm:** update dependency astro (7.5.3 → 7.5.4) ([#891](https://github.com/home-operations/tuppr/issues/891)) ([f9173a8](https://github.com/home-operations/tuppr/commit/f9173a8495b4a6579c963c4e83c8748f745737f5))
+* **npm:** update dependency astro (7.5.4 → 7.5.5) ([#892](https://github.com/home-operations/tuppr/issues/892)) ([995f537](https://github.com/home-operations/tuppr/commit/995f5375a9e7a08539a3125abaf113c580e1491c))
+* **npm:** update dependency astro (7.5.5 → 7.5.6) ([#896](https://github.com/home-operations/tuppr/issues/896)) ([d04dfa9](https://github.com/home-operations/tuppr/commit/d04dfa991a87da620abd3ee08f12a589ff1e128a))
+* **npm:** update dependency astro (7.5.6 → 7.5.8) ([#898](https://github.com/home-operations/tuppr/issues/898)) ([4b85840](https://github.com/home-operations/tuppr/commit/4b8584042b5b4f2ef405e61a5e31288c2d15d0d0))
+* **npm:** update dependency starlight-links-validator (0.27.2 → 0.28.1) ([#894](https://github.com/home-operations/tuppr/issues/894)) ([1cf787d](https://github.com/home-operations/tuppr/commit/1cf787d78a8be393991352fa069204f6e01a487c))
+
 ## [0.5.18](https://github.com/home-operations/tuppr/compare/0.5.17...0.5.18) (2026-12-27)
 
 
