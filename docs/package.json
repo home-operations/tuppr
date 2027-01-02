@@ -12,6 +12,6 @@
     "astro": "^7.5.8",
     "astro-mermaid": "^2.2.2",
     "mermaid": "^13.0.0",
-    "starlight-links-validator": "^0.27.2"
+    "starlight-links-validator": "^0.28.1"
   }
 }
